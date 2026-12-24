@@ -12,13 +12,19 @@ import { html } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import { Light } from "./base.js";
 
+// How long a level takes to slide out, as in app.css.
+const SLIDE = 180;
+
 class Stack extends Light {
-  static properties = { levels: {}, base: {} };
+  static properties = { levels: {}, base: {}, leaving: { state: true } };
 
   constructor() {
     super();
     this.levels = [];
     this.base = "";
+    // The first level closing, while it and those over it slide out; the address changes after.
+    this.leaving = null;
+    this.timer = 0;
     this.onKey = (event) => {
       if (event.key === "Escape" && this.levels.length) this.close(this.levels.length - 1);
     };
@@ -32,22 +38,40 @@ class Stack extends Light {
   disconnectedCallback() {
     super.disconnectedCallback();
     window.removeEventListener("keydown", this.onKey);
+    clearTimeout(this.timer);
   }
 
-  /** Closes level `depth` and every level opened from it. */
+  willUpdate(changed) {
+    // The address moved on (closed here, or by Back): nothing is leaving any more.
+    // Compared by address, as a page redrawing itself hands over new but equal levels.
+    const key = this.levels.map((level) => level.hash).join(" ");
+    if (key !== this.shown) this.leaving = null;
+    this.shown = key;
+  }
+
+  /** Closes level `depth` and every level opened from it: they slide out, then the address changes. */
   close(depth) {
-    location.hash = depth > 0 ? this.levels[depth - 1].hash : this.base;
+    if (this.leaving !== null && this.leaving <= depth) return;
+    const go = () => { location.hash = depth > 0 ? this.levels[depth - 1].hash : this.base; };
+    clearTimeout(this.timer);
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return go();
+    this.leaving = depth;
+    this.timer = setTimeout(go, SLIDE);
   }
 
   render() {
     const count = this.levels.length;
     if (!count) return "";
+    // Those staying count only the staying levels over them, so a parent slides back as its
+    // children slide out.
+    const staying = this.leaving ?? count;
     return html`
-      <div class="fixed inset-0 z-40 bg-neutral/30" @click=${() => this.close(0)}></div>
+      <div class="harness-backdrop fixed inset-0 z-40 bg-neutral/30 ${this.leaving === 0 ? "harness-leaving" : ""}" @click=${() => this.close(0)}></div>
       ${repeat(this.levels, (level) => level.hash, (level, depth) => {
-        const above = count - 1 - depth;
+        const gone = depth >= staying;
+        const above = gone ? 0 : staying - 1 - depth;
         return html`
-          <section class="harness-level fixed top-0 right-0 h-full w-full max-w-2xl bg-base-100 shadow-2xl z-50 overflow-y-auto"
+          <section class="harness-level ${gone ? "harness-leaving" : ""} fixed top-0 right-0 h-full w-full max-w-2xl bg-base-100 shadow-2xl z-50 overflow-y-auto"
             data-above=${Math.min(above, 6)} aria-label=${level.title}>
             <div class="sticky top-0 z-10 bg-base-100 border-b border-base-300 px-6 py-3 flex items-center gap-3">
               <h2 class="text-lg font-bold flex-1 truncate">${level.title}</h2>
