@@ -1,0 +1,473 @@
+"""Runs: an agent started in its own sealed container, for a message from the panel or on its
+schedule, and everything it does passing through here.
+
+The agent's container has no network. Its only way out is a Unix socket in a folder of its own,
+speaking JSON lines. The manager keeps the conversation itself, so the record can't be forged
+from inside the container: the agent can ask for the model's next step, ask for a tool call the
+model actually made, and say it's done. Each tool call is reviewed against the agent's policies
+before it runs, and a high-severity flag holds it until the user approves (the user's choice,
+2026-12-23).
+
+A container stays for follow-up messages until it's been idle for the agent's idle_seconds, then
+it's thrown away, like GitLab Runner's autoscaled jobs (the user's idea, 2026-12-23).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import shutil
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Callable
+from zoneinfo import ZoneInfo
+
+from .config import Agent, Config, CredentialSet, Policy, ToolServer
+from .launcher import TOOL_PORT, tool_host
+from .provider import Providers
+from .records import Records, new_id, now
+from .reviewer import Action, Reviewer, Verdict, decide
+
+log = logging.getLogger("harness.runs")
+
+
+class RunError(RuntimeError):
+    pass
+
+
+@dataclass
+class LiveRun:
+    meta: dict[str, Any]
+    agent: Agent
+    set: CredentialSet
+    policies: list[Policy]
+    adapter: Any
+    model: str
+    messages: list[dict[str, Any]] = field(default_factory=list)
+    tools: list[dict[str, Any]] = field(default_factory=list)
+    tool_index: dict[str, tuple[ToolServer, str, str, str]] = field(default_factory=dict)
+    inbox: asyncio.Queue = field(default_factory=asyncio.Queue)
+    pending: dict[str, dict[str, Any]] = field(default_factory=dict)
+    steps: int = 0
+    task: str = ""
+    last_content: str = ""
+    stopped_at_limit: bool = False
+    answered: int = 0
+    connected: bool = False
+    done: asyncio.Event = field(default_factory=asyncio.Event)
+    container: str | None = None
+
+
+def kept(event: dict[str, Any], field_name: str, keep: bool) -> dict[str, Any]:
+    """The event as recorded: a field the agent's config doesn't keep is replaced by its length."""
+    if keep or event.get(field_name) in (None, "", [], {}):
+        return event
+    value = event[field_name]
+    size = len(value) if isinstance(value, str) else len(json.dumps(value, ensure_ascii=False))
+    return {**event, field_name: None, "not_kept": [*event.get("not_kept", []), {"field": field_name, "characters": size}]}
+
+
+def kept_arguments(arguments: dict[str, Any], keep: bool) -> dict[str, Any]:
+    """Arguments not kept are recorded by name and length only."""
+    if keep:
+        return arguments
+    return {name: f"[not kept: {len(json.dumps(value, ensure_ascii=False))} characters]" for name, value in arguments.items()}
+
+
+def tool_schema(server: ToolServer, tool: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "type": "function",
+        "function": {"name": f"{server.name}__{tool['name']}", "description": tool["description"][:1000], "parameters": tool["schema"]},
+    }
+
+
+def _arguments(call: dict[str, Any]) -> dict[str, Any]:
+    try:
+        value = json.loads(call.get("arguments") or "{}")
+    except ValueError:
+        return {"raw": call.get("arguments")}
+    return value if isinstance(value, dict) else {"raw": value}
+
+
+class RunEngine:
+    def __init__(
+        self,
+        load_config: Callable[[], Config],
+        records: Records,
+        providers: Callable[[Config], Providers],
+        reviewer: Reviewer,
+        launcher: Any,
+        tools: Any,
+        run_dir: Path,
+        max_concurrent: int = 4,
+        hold_seconds: int = 3600,
+        connect_seconds: int = 60,
+        max_run_seconds: int = 7200,
+    ):
+        self.load_config = load_config
+        self.records = records
+        self.providers = providers
+        self.reviewer = reviewer
+        self.launcher = launcher
+        self.tools = tools
+        self.run_dir = run_dir
+        self.slots = asyncio.Semaphore(max_concurrent)
+        self.hold_seconds = hold_seconds
+        self.connect_seconds = connect_seconds
+        self.max_run_seconds = max_run_seconds
+        self.live: dict[str, LiveRun] = {}
+        self.holds: dict[str, tuple[dict[str, Any], asyncio.Future]] = {}
+        self.tasks: set[asyncio.Task] = set()
+
+    # MARK: Starting and following up
+
+    async def start(self, set_name: str, agent_id: str, message: str, trigger: str) -> dict[str, Any]:
+        if not message.strip():
+            raise RunError("Give the agent a message.")
+        config = self.load_config()
+        agent = config.agent(set_name, agent_id)
+        adapter, model = self.providers(config).resolve(agent.model)
+        meta = self.records.new_run(set_name, agent_id, trigger, message)
+        live = LiveRun(meta, agent, config.sets[set_name], config.policies_for(agent), adapter, model)
+        live.inbox.put_nowait(message)
+        self.live[meta["id"]] = live
+        task = asyncio.create_task(self._lifecycle(live))
+        self.tasks.add(task)
+        task.add_done_callback(self.tasks.discard)
+        return meta
+
+    def follow_up(self, set_name: str, run_id: str, message: str) -> None:
+        live = self.live.get(run_id)
+        if not live or live.set.name != set_name or live.done.is_set():
+            raise RunError("That run has ended. Start a new one.")
+        if not message.strip():
+            raise RunError("Give the agent a message.")
+        live.inbox.put_nowait(message)
+
+    def decide(self, set_name: str, approval_id: str, approve: bool, by: str) -> None:
+        held = self.holds.get(approval_id)
+        if not held or held[0]["set"] != set_name:
+            raise RunError("That action is no longer waiting.")
+        approval, future = held
+        approval["decided_by"] = by
+        if not future.done():
+            future.set_result("approved" if approve else "refused")
+
+    # MARK: A run's life
+
+    def _save(self, live: LiveRun, **fields: Any) -> None:
+        live.meta.update(fields)
+        self.records.save_run(live.meta)
+
+    def _event(self, live: LiveRun, event: dict[str, Any]) -> None:
+        self.records.append(live.set.name, live.meta["id"], event)
+
+    def _system_prompt(self, live: LiveRun) -> str:
+        today = datetime.now(ZoneInfo(live.set.timezone)).strftime("%A %d %B %Y, %H:%M")
+        return (
+            f"{live.agent.instructions.strip()}\n\n---\n"
+            f"You are {live.agent.name}, an agent for {live.set.name}. It is {today} ({live.set.timezone}).\n"
+            "Every tool call is checked against security policies before it runs. Some wait for the "
+            "administrator's approval, and a refused call comes back saying so: don't try to work around a refusal."
+        )
+
+    async def _prepare_tools(self, live: LiveRun) -> None:
+        for server_name in live.agent.tools:
+            server = live.set.tool_servers[server_name]
+            host = await asyncio.to_thread(self.launcher.ensure_tool_server, server)
+            listed = None
+            for attempt in range(30):  # a tool server that has just started needs a moment
+                try:
+                    listed = await self.tools.list_tools(host, TOOL_PORT)
+                    break
+                except Exception:
+                    await asyncio.sleep(1)
+            if listed is None:
+                raise RunError(f"Tool server {server_name} didn't answer.")
+            for tool in listed:
+                # Only the tools the config lists, with the kind it gives them.
+                if tool["name"] in server.tools:
+                    schema = tool_schema(server, tool)
+                    live.tools.append(schema)
+                    live.tool_index[schema["function"]["name"]] = (server, tool["name"], server.tools[tool["name"]], host)
+
+    async def _lifecycle(self, live: LiveRun) -> None:
+        run_id = live.meta["id"]
+        folder = self.run_dir / run_id
+        server = None
+        try:
+            async with self.slots:
+                self._save(live, status="running")
+                await self._prepare_tools(live)
+                live.messages.append({"role": "system", "content": self._system_prompt(live)})
+                self._event(live, {
+                    "type": "started", "trigger": live.meta["trigger"], "model": live.agent.model,
+                    "tools": [schema["function"]["name"] for schema in live.tools],
+                    "policies": [f"{p.id}@{p.version}" for p in live.policies],
+                    "system": live.messages[0]["content"],
+                })
+                folder.mkdir(parents=True)
+                folder.chmod(0o711)
+                socket_path = folder / "socket"
+                server = await asyncio.start_unix_server(lambda r, w: self._serve(live, r, w), path=str(socket_path))
+                socket_path.chmod(0o666)  # the agent runs as nobody; only its own folder is mounted
+                live.container = await asyncio.to_thread(self.launcher.start_agent, run_id, live.set.name, live.agent.id)
+                watchdog = asyncio.create_task(self._watch_connect(live))
+                try:
+                    await asyncio.wait_for(live.done.wait(), timeout=self.max_run_seconds)
+                except asyncio.TimeoutError:
+                    raise RunError("The run went on longer than it may.") from None
+                finally:
+                    watchdog.cancel()
+                if live.meta.get("error"):
+                    self._save(live, status="failed", finished=now())
+                else:
+                    self._save(live, status="finished", finished=now())
+        except Exception as error:
+            log.exception("Run %s failed", run_id)
+            self._event(live, {"type": "error", "message": str(error)})
+            self._save(live, status="failed", finished=now(), error=str(error))
+        finally:
+            live.done.set()
+            if server:
+                server.close()
+            if live.container:
+                await asyncio.to_thread(self.launcher.stop, live.container)
+            shutil.rmtree(folder, ignore_errors=True)
+            self.live.pop(run_id, None)
+            self._event(live, {"type": "ended", "status": live.meta["status"]})
+
+    async def _watch_connect(self, live: LiveRun) -> None:
+        await asyncio.sleep(self.connect_seconds)
+        if not live.connected:
+            live.meta["error"] = "The agent's container didn't connect."
+            live.done.set()
+
+    # MARK: The agent's socket
+
+    async def _serve(self, live: LiveRun, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        if live.connected:  # one connection per run
+            writer.close()
+            return
+        live.connected = True
+        try:
+            while not live.done.is_set():
+                line = await reader.readline()
+                if not line:
+                    break
+                try:
+                    request = json.loads(line)
+                    response = await self._op(live, request)
+                except Exception as error:
+                    log.exception("Run %s: request failed", live.meta["id"])
+                    response = {"error": str(error)[:300]}
+                writer.write((json.dumps(response) + "\n").encode())
+                await writer.drain()
+                if response.get("stop"):
+                    break
+        finally:
+            writer.close()
+            live.done.set()
+
+    async def _op(self, live: LiveRun, request: dict[str, Any]) -> dict[str, Any]:
+        op = request.get("op")
+        if op == "next":
+            return await self._next(live)
+        if op == "model":
+            return await self._model(live)
+        if op == "tool":
+            return await self._tool(live, str(request.get("id", "")))
+        if op == "reply":
+            return await self._reply(live)
+        return {"error": "Unknown request."}
+
+    async def _next(self, live: LiveRun) -> dict[str, Any]:
+        """The next message for the agent, or stop once it's been idle long enough."""
+        if live.answered:
+            self._save(live, status="idle")
+        timeout = live.agent.idle_seconds if live.answered else 5
+        try:
+            message = await asyncio.wait_for(live.inbox.get(), timeout=max(timeout, 0.01))
+        except asyncio.TimeoutError:
+            return {"stop": True}
+        live.task, live.steps, live.stopped_at_limit, live.last_content = message, 0, False, ""
+        live.messages.append({"role": "user", "content": message})
+        self._event(live, {"type": "user", "content": message})
+        self._save(live, status="running")
+        return {"ok": True}
+
+    def _fill_pending(self, live: LiveRun) -> None:
+        for call_id in list(live.pending):
+            live.messages.append({"role": "tool", "tool_call_id": call_id, "content": "Not run."})
+        live.pending.clear()
+
+    async def _model(self, live: LiveRun) -> dict[str, Any]:
+        self._fill_pending(live)
+        if live.steps >= live.agent.max_steps:
+            live.stopped_at_limit = True
+            self._event(live, {"type": "step_limit", "steps": live.steps})
+            return {"tool_calls": []}
+        live.steps += 1
+        try:
+            result = await live.adapter.chat(live.model, live.messages, tools=live.tools or None, max_tokens=8192)
+        except Exception as error:
+            self._event(live, {"type": "error", "message": str(error)})
+            live.meta["error"] = str(error)
+            return {"tool_calls": []}
+        counts = live.meta["counts"]
+        counts["model_calls"] += 1
+        counts["prompt_tokens"] += int(result["usage"].get("prompt_tokens", 0))
+        counts["completion_tokens"] += int(result["usage"].get("completion_tokens", 0))
+        assistant: dict[str, Any] = {"role": "assistant", "content": result["content"]}
+        if result["tool_calls"]:
+            assistant["tool_calls"] = [
+                {"id": call["id"], "type": "function", "function": {"name": call["name"], "arguments": call["arguments"]}}
+                for call in result["tool_calls"]
+            ]
+        live.messages.append(assistant)
+        live.pending = {call["id"]: call for call in result["tool_calls"]}
+        live.last_content = result["content"]
+        keep = live.agent.keep
+        calls = [{**call, "arguments": json.dumps(kept_arguments(_arguments(call), keep.arguments))} for call in result["tool_calls"]]
+        event = {
+            "type": "model", "content": result["content"], "reasoning": result["reasoning"],
+            "tool_calls": calls, "usage": result["usage"], "finish_reason": result["finish_reason"],
+        }
+        self._event(live, kept(kept(event, "content", keep.content), "reasoning", keep.reasoning))
+        self._save(live)
+        return {"tool_calls": [call["id"] for call in result["tool_calls"]]}
+
+    async def _tool(self, live: LiveRun, call_id: str) -> dict[str, Any]:
+        call = live.pending.pop(call_id, None)
+        if call is None:
+            return {"error": "The model made no such call."}
+        text = await self._run_tool(live, call)
+        entry = live.tool_index.get(call["name"])
+        if entry and f"{entry[0].name}.{entry[1]}" in live.agent.latest_only:
+            # Only the newest result of this tool stays in the model's context.
+            earlier = {c["id"] for m in live.messages if m.get("role") == "assistant" for c in m.get("tool_calls", []) if c["function"]["name"] == call["name"]}
+            for message in live.messages:
+                if message.get("role") == "tool" and message.get("tool_call_id") in earlier:
+                    message["content"] = "[An earlier result, removed to save room: it has been dealt with.]"
+        live.messages.append({"role": "tool", "tool_call_id": call_id, "content": text})
+        return {"ok": True}
+
+    async def _run_tool(self, live: LiveRun, call: dict[str, Any]) -> str:
+        counts = live.meta["counts"]
+        entry = live.tool_index.get(call["name"])
+        if entry is None:
+            counts["refused"] += 1
+            self._event(live, {"type": "refused", "id": call["id"], "tool": call["name"], "reason": "Not one of this agent's tools."})
+            return f"Refused: {call['name']} isn't one of your tools."
+        server, tool, kind, host = entry
+        try:
+            arguments = json.loads(call["arguments"] or "{}")
+            if not isinstance(arguments, dict):
+                raise ValueError
+        except ValueError:
+            counts["refused"] += 1
+            self._event(live, {"type": "refused", "id": call["id"], "tool": call["name"], "reason": "Its arguments weren't a JSON object."})
+            return "Refused: the arguments weren't a JSON object."
+        action = Action(kind, live.set.name, live.agent.id, live.task, f"{server.name}.{tool}({json.dumps(arguments, ensure_ascii=False)})")
+        verdicts = await self.reviewer.review(action, live.policies, live.set.details)
+        decision = decide(verdicts)
+        keep = live.agent.keep
+        self._event(live, {
+            "type": "tool_call", "id": call["id"], "tool": f"{server.name}.{tool}", "kind": kind,
+            "arguments": kept_arguments(arguments, keep.arguments),
+            "review": [verdict.as_dict() for verdict in verdicts], "decision": decision,
+        })
+        if decision == "flag":
+            counts["flagged"] += 1
+        if decision == "hold":
+            counts["held"] += 1
+            outcome = await self._hold(live, call, server, tool, kind, arguments, verdicts)
+            if outcome != "approved":
+                counts["refused"] += 1
+                message = "Refused by the administrator." if outcome == "refused" else "Not approved in time, so not run."
+                self._event(live, {"type": "tool_result", "id": call["id"], "error": True, "content": message})
+                return message
+        try:
+            text, is_error = await self.tools.call(host, TOOL_PORT, tool, arguments)
+        except Exception as error:
+            text, is_error = f"The tool failed ({error.__class__.__name__}).", True
+        counts["tool_calls"] += 1
+        result_event = {"type": "tool_result", "id": call["id"], "error": is_error, "content": text}
+        self._event(live, kept(result_event, "content", keep.result(f"{server.name}.{tool}")))
+        self._save(live)
+        return text
+
+    async def _hold(self, live: LiveRun, call: dict[str, Any], server: ToolServer, tool: str, kind: str, arguments: dict[str, Any], verdicts: list[Verdict]) -> str:
+        created = datetime.now(timezone.utc)
+        approval = {
+            "id": new_id(), "set": live.set.name, "run": live.meta["id"], "agent": live.agent.id,
+            "tool": f"{server.name}.{tool}", "kind": kind, "arguments": kept_arguments(arguments, live.agent.keep.arguments), "task": live.task,
+            "verdicts": [verdict.as_dict() for verdict in verdicts], "status": "pending", "created": now(),
+            "expires": (created + timedelta(seconds=self.hold_seconds)).isoformat(timespec="seconds").replace("+00:00", "Z"),
+            "decided": None, "decided_by": None,
+        }
+        self.records.save_approval(approval)
+        future: asyncio.Future = asyncio.get_running_loop().create_future()
+        self.holds[approval["id"]] = (approval, future)
+        self._event(live, {"type": "held", "id": call["id"], "approval": approval["id"]})
+        self._save(live, status="waiting")
+        try:
+            outcome = await asyncio.wait_for(future, timeout=self.hold_seconds)
+        except asyncio.TimeoutError:
+            outcome = "expired"  # not approved in time means refused
+        finally:
+            self.holds.pop(approval["id"], None)
+        approval.update(status=outcome, decided=now())
+        self.records.save_approval(approval)
+        self._event(live, {"type": "approval", "approval": approval["id"], "status": outcome, "by": approval["decided_by"]})
+        self._save(live, status="running")
+        return outcome
+
+    async def _reply(self, live: LiveRun) -> dict[str, Any]:
+        self._fill_pending(live)
+        content = live.last_content.strip()
+        if live.stopped_at_limit:
+            content = (content + "\n\n" if content else "") + f"(Stopped: the agent reached its limit of {live.agent.max_steps} steps.)"
+        if not content:
+            content = "(The agent gave no reply.)"
+        # Replies go only to the panel for now, so a flag is shown rather than held.
+        action = Action("reply", live.set.name, live.agent.id, live.task, content)
+        verdicts = await self.reviewer.review(action, live.policies, live.set.details)
+        decision = decide(verdicts)
+        if decision != "allow":
+            live.meta["counts"]["flagged"] += 1
+        live.answered += 1
+        event = {"type": "reply", "content": content, "review": [v.as_dict() for v in verdicts], "decision": "flag" if decision == "hold" else decision}
+        self._event(live, kept(event, "content", live.agent.keep.reply))
+        self._save(live)
+        return {"ok": True}
+
+    # MARK: Schedules
+
+    async def scheduler(self, interval: float = 20) -> None:
+        from croniter import croniter
+
+        last = datetime.now(timezone.utc)
+        while True:
+            await asyncio.sleep(interval)
+            current = datetime.now(timezone.utc)
+            try:
+                config = self.load_config()
+            except Exception:
+                log.exception("Couldn't read the config for schedules")
+                last = current
+                continue
+            for set_ in config.sets.values():
+                zone = ZoneInfo(set_.timezone)
+                for agent in set_.agents.values():
+                    if not agent.schedule:
+                        continue
+                    due = croniter(agent.schedule.cron, last.astimezone(zone)).get_next(datetime)
+                    if due <= current.astimezone(zone):
+                        try:
+                            await self.start(set_.name, agent.id, agent.schedule.message, "schedule")
+                        except Exception:
+                            log.exception("Couldn't start %s/%s on its schedule", set_.name, agent.id)
+            last = current

@@ -1,0 +1,111 @@
+from pathlib import Path
+
+import pytest
+
+from harness import config
+from harness.config import ConfigError
+
+ROOT = Path(__file__).resolve().parent.parent
+POLICIES = ROOT / "policies"
+EXAMPLE = ROOT / "examples" / "config"
+
+
+def test_example_config_and_policies_load():
+    loaded = config.load(EXAMPLE, POLICIES)
+    agent = loaded.agent("demo", "assistant")
+    assert agent.tools == ("demo",)
+    ids = [policy.id for policy in loaded.policies_for(agent)]
+    # Every base policy, then the agent's extra.
+    assert set(ids) >= {"data-egress", "egress-code", "credentials", "privilege", "persistence", "cover-tracks", "obfuscation"}
+    assert ids[-1] == "reconnaissance"
+
+
+def test_every_policy_is_well_formed():
+    policies = config.load_policies(POLICIES)
+    assert len(policies) == 8
+    for policy in policies.values():
+        assert "## Violations" in policy.text and "## Not violations" in policy.text
+
+
+def write_set(root: Path, name: str, tools: str = "", agents: dict[str, str] | None = None, credentials: str = "[]") -> None:
+    folder = root / "sets" / name
+    (folder / "tools").mkdir(parents=True)
+    (folder / "agents").mkdir()
+    (folder / "set.yaml").write_text(f"credentials: {credentials}\n")
+    if tools:
+        (folder / "tools" / "logs.yaml").write_text(tools)
+    for agent_id, text in (agents or {}).items():
+        (folder / "agents" / f"{agent_id}.yaml").write_text(text)
+
+
+PROVIDERS = "providers:\n  local:\n    api: openai-completions\n    baseUrl: http://model:8000/v1\n"
+TOOLS = "image: harness:dev\ntools:\n  search: read\ncredentials: [key]\n"
+
+
+def test_an_agent_cant_name_another_sets_tool_server(tmp_path):
+    (tmp_path / "providers.yaml").write_text(PROVIDERS)
+    write_set(tmp_path, "one", tools=TOOLS, credentials="[key]")
+    write_set(tmp_path, "two", agents={"nosy": "model: local/m\ninstructions: x\ntools: [logs]\n"})
+    with pytest.raises(ConfigError, match="two has no tool server 'logs'"):
+        config.load(tmp_path, POLICIES)
+
+
+def test_a_tool_server_can_only_use_its_own_sets_credentials(tmp_path):
+    (tmp_path / "providers.yaml").write_text(PROVIDERS)
+    write_set(tmp_path, "one", tools=TOOLS, credentials="[other]")
+    with pytest.raises(ConfigError, match="names credential 'key'"):
+        config.load(tmp_path, POLICIES)
+
+
+def test_unknown_providers_kinds_and_policies_are_refused(tmp_path):
+    (tmp_path / "providers.yaml").write_text(PROVIDERS)
+    write_set(tmp_path, "one", agents={"a": "model: hosted/m\ninstructions: x\n"})
+    with pytest.raises(ConfigError, match="no provider 'hosted'"):
+        config.load(tmp_path, POLICIES)
+    with pytest.raises(ConfigError, match="no policy"):
+        config.parse_agent(config.parse_providers({"providers": {"local": {"api": "openai-completions", "baseUrl": "http://m"}}}),
+                           config.load_policies(POLICIES), config.CredentialSet("one", "", "UTC", {}, ()), "a",
+                           {"model": "local/m", "instructions": "x", "policies": ["made-up"]})
+    with pytest.raises(ConfigError, match="kind"):
+        config.parse_tool_server(config.CredentialSet("one", "", "UTC", {}, ()), "t", {"image": "x", "tools": {"run": "anything"}})
+
+
+def test_names_cant_climb_out_of_their_folder():
+    with pytest.raises(ConfigError):
+        config.parse_agent({}, {}, config.CredentialSet("one", "", "UTC", {}, ()), "../two", {})
+
+
+def test_an_agent_saves_and_loads_the_same(tmp_path):
+    loaded = config.load(EXAMPLE, POLICIES)
+    agent = loaded.agent("demo", "assistant")
+    import yaml
+
+    again = config.parse_agent(loaded.providers, loaded.policies, loaded.sets["demo"], agent.id, yaml.safe_load(config.agent_yaml(agent)))
+    assert again == agent
+
+
+def test_an_agent_can_keep_nothing_it_reads():
+    loaded = config.load(EXAMPLE, POLICIES)
+    data = {
+        "model": "local/qwen4-35b-a3b", "instructions": "x", "tools": ["demo"],
+        "keep": {"reasoning": False, "content": False, "reply": False, "tool_results": ["demo.save_note"]},
+        "latest_only": ["demo.list_notes"],
+    }
+    agent = config.parse_agent(loaded.providers, loaded.policies, loaded.sets["demo"], "reader", data)
+    assert not agent.keep.reasoning and not agent.keep.content and not agent.keep.reply
+    assert not agent.keep.result("demo.list_notes") and agent.keep.result("demo.save_note")
+    assert agent.latest_only == ("demo.list_notes",)
+    # Saved again (as the panel does), the settings stay.
+    assert "keep:" in config.agent_yaml(agent) and "latest_only:" in config.agent_yaml(agent)
+
+
+def test_keep_names_only_the_agents_own_tools():
+    loaded = config.load(EXAMPLE, POLICIES)
+    set_ = loaded.sets["demo"]
+    base = {"model": "local/qwen4-35b-a3b", "instructions": "x", "tools": ["demo"]}
+    with pytest.raises(ConfigError):
+        config.parse_agent(loaded.providers, loaded.policies, set_, "a", {**base, "keep": {"tool_results": ["demo.secret"]}})
+    with pytest.raises(ConfigError):
+        config.parse_agent(loaded.providers, loaded.policies, set_, "a", {**base, "keep": {"thoughts": False}})
+    with pytest.raises(ConfigError):
+        config.parse_agent(loaded.providers, loaded.policies, set_, "a", {**base, "latest_only": ["other.now"]})

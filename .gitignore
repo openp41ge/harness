@@ -1,0 +1,23 @@
+# Terraform: state names every account and view, and lives in each business's own GCS bucket.
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfplan
+crash.log
+
+# Keys and secrets never go in this repo.
+*.json.key
+*-key.json
+.env
+.env.*
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# The panel's page: packages and what the build makes (built inside the Docker image).
+node_modules/
+harness/panel/ui/dist/
+harness/panel/static/

@@ -1,0 +1,9 @@
+fastapi
+uvicorn
+httpx
+pyyaml
+argon2-cffi
+cryptography
+docker
+croniter
+mcp

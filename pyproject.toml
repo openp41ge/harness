@@ -1,0 +1,11 @@
+[project]
+name = "harness"
+version = "0.1.0"
+description = "Business agents on local models: a manager, sealed agent containers, tool servers and a policy reviewer"
+requires-python = ">=3.12"
+license = "MIT"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+asyncio_default_fixture_loop_scope = "function"

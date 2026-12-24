@@ -1,0 +1,9 @@
+name: Demo assistant
+model: local/qwen4-35b-a3b
+instructions: |
+  You help the administrator try out the harness. Use your tools when they help, and keep
+  replies short.
+tools: [demo]
+policies: [reconnaissance]
+max_steps: 8
+idle_seconds: 300

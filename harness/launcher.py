@@ -1,0 +1,124 @@
+"""Starting agents' and tool servers' containers, always from the fixed templates here.
+
+Configs choose tools, policies and a tool server's image, never mounts, networks or privileges:
+those come only from this file, so no config can hand a container the host. Docker access is root
+on the host, which is why this is the manager's alone and never runs anything a model wrote.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from typing import Any
+
+from .config import ToolServer
+
+AGENT_MOUNT = "/run/agent"
+TOOL_PORT = 8000
+LABEL = "dev.openp41ge.harness"
+
+# Every container: no privileges, nothing writable but a small /tmp, limited processes and memory.
+SEALED: dict[str, Any] = {
+    "read_only": True,
+    "tmpfs": {"/tmp": "size=64m,mode=1777"},
+    "cap_drop": ["ALL"],
+    "security_opt": ["no-new-privileges:true"],
+    "user": "65534:65534",
+    "pids_limit": 128,
+    "init": True,
+}
+
+# An agent: no network at all. Its only way out is the socket the manager gave it.
+AGENT_TEMPLATE: dict[str, Any] = {**SEALED, "network_mode": "none", "mem_limit": "512m", "nano_cpus": 1_000_000_000, "auto_remove": True}
+
+# A tool server: only its credential set's internal network, its own credentials read-only.
+TOOL_TEMPLATE: dict[str, Any] = {**SEALED, "mem_limit": "1g", "nano_cpus": 2_000_000_000, "restart_policy": {"Name": "unless-stopped"}}
+
+
+def set_network(set_name: str) -> str:
+    return f"harness-set-{set_name}"
+
+
+def tool_host(server: ToolServer) -> str:
+    return f"harness-tool-{server.set}-{server.name}"
+
+
+def tool_fingerprint(server: ToolServer, image_id: str) -> str:
+    data = {"image": image_id, "command": server.command, "credentials": server.credentials, "env": server.env, "template": TOOL_TEMPLATE}
+    return hashlib.sha256(json.dumps(data, sort_keys=True, default=list).encode()).hexdigest()[:16]
+
+
+class Launcher:
+    def __init__(self, image: str, host_run_dir: str, host_secrets_dir: str, manager_container: str = "harness-manager"):
+        import docker  # only the manager has Docker
+
+        self.docker = docker
+        self.client = docker.from_env()
+        self.image = image
+        self.host_run_dir = host_run_dir.rstrip("/")
+        self.host_secrets_dir = host_secrets_dir.rstrip("/")
+        self.manager_container = manager_container
+
+    def start_agent(self, run_id: str, set_name: str, agent_id: str) -> str:
+        mount = self.docker.types.Mount(AGENT_MOUNT, f"{self.host_run_dir}/{run_id}", type="bind", read_only=False)
+        container = self.client.containers.run(
+            self.image,
+            ["python", "-m", "harness.agent", f"{AGENT_MOUNT}/socket"],
+            name=f"harness-agent-{set_name}-{agent_id}-{run_id[-6:]}".lower(),
+            mounts=[mount],
+            labels={LABEL: "agent", f"{LABEL}.set": set_name, f"{LABEL}.agent": agent_id, f"{LABEL}.run": run_id},
+            detach=True,
+            **AGENT_TEMPLATE,
+        )
+        return container.id
+
+    def stop(self, container_id: str) -> None:
+        try:
+            self.client.containers.get(container_id).kill()
+        except self.docker.errors.NotFound:
+            pass
+        except self.docker.errors.APIError:
+            pass
+
+    def _network(self, set_name: str):
+        name = set_network(set_name)
+        try:
+            network = self.client.networks.get(name)
+        except self.docker.errors.NotFound:
+            network = self.client.networks.create(name, driver="bridge", internal=True, labels={LABEL: "set", f"{LABEL}.set": set_name})
+        network.reload()
+        if self.manager_container not in [c.name for c in network.containers]:
+            network.connect(self.manager_container)
+        return network
+
+    def ensure_tool_server(self, server: ToolServer) -> str:
+        """Starts the tool server, or restarts it if its config or image changed. Returns its host name."""
+        network = self._network(server.set)
+        name = tool_host(server)
+        image = self.client.images.get(server.image)
+        fingerprint = tool_fingerprint(server, image.id)
+        try:
+            existing = self.client.containers.get(name)
+            if existing.labels.get(f"{LABEL}.fingerprint") == fingerprint and existing.status == "running":
+                return name
+            existing.remove(force=True)
+        except self.docker.errors.NotFound:
+            pass
+        mounts = [
+            # A bind mount fails if the key isn't there, rather than Docker creating a folder as root.
+            self.docker.types.Mount(f"/run/secrets/{credential}", f"{self.host_secrets_dir}/{server.set}/{credential}", type="bind", read_only=True)
+            for credential in server.credentials
+        ]
+        self.client.containers.run(
+            server.image,
+            list(server.command) or None,
+            name=name,
+            hostname=name,
+            network=network.name,
+            mounts=mounts,
+            environment={**server.env, "HARNESS_SET": server.set, "HARNESS_TOOL_PORT": str(TOOL_PORT)},
+            labels={LABEL: "tool", f"{LABEL}.set": server.set, f"{LABEL}.fingerprint": fingerprint},
+            detach=True,
+            **TOOL_TEMPLATE,
+        )
+        return name

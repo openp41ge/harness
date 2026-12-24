@@ -1,0 +1,8 @@
+/* Tailwind and DaisyUI, built into one stylesheet. Only the classes used in src/ and index.html are
+   kept, so every class name must be written out in full there, never put together from pieces. */
+@import "tailwindcss" source(none);
+@source "./";
+@source "../index.html";
+@plugin "daisyui" {
+  themes: light --default, dark --prefersdark;
+}

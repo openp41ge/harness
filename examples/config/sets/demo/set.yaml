@@ -1,0 +1,6 @@
+description: A set with no credentials, for trying the harness out.
+timezone: Europe/London
+credentials: []
+details:
+  network: the business network, as an example.
+  allowed_hosts: none outside the business network.

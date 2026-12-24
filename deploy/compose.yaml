@@ -1,0 +1,69 @@
+# The harness on its host: the manager and the panel. Agents and tool servers are started by the
+# manager, on demand, from its fixed templates. Every setting of the install comes from the
+# deployment's settings file (deploy/settings.example.env), passed by deploy.sh.
+name: harness
+
+networks:
+  panel:          # the panel and the manager only; the manager's API listens on this network alone
+    name: harness-panel
+    internal: true
+    ipam:
+      config: [{subnet: 172.30.250.0/24}]
+  panel-edge:     # the panel's published port (an internal network can't publish one)
+    name: harness-panel-edge
+  review:         # the manager and the reviewer model (made by deploy.sh, which connects the reviewer)
+    name: harness-review
+    external: true
+  models:         # the manager's way out to the model servers named in providers.yaml
+    name: harness-models
+
+x-sealed: &sealed
+  image: harness:dev
+  read_only: true
+  tmpfs: ["/tmp:size=64m"]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+  env_file: ["${HARNESS_HOME:?}/manager.env"]   # HARNESS_MANAGER_TOKEN, readable only by the harness's user
+
+services:
+  manager:
+    <<: *sealed
+    container_name: harness-manager
+    command: [python, -m, harness.manager]
+    user: "${HARNESS_UID:?}:${HARNESS_UID:?}"
+    group_add: ["${HARNESS_DOCKER_GID:?}"]   # the host's docker group, for the Docker socket: this is why the manager runs nothing a model wrote
+    environment:
+      HOME: /tmp
+      HARNESS_CONFIG: /config
+      HARNESS_DATA: /data
+      HARNESS_RUN: /run/harness
+      HARNESS_HOST_RUN: ${HARNESS_HOME:?}/run
+      HARNESS_HOST_SECRETS: ${HARNESS_HOME:?}/secrets
+      HARNESS_REVIEWER_URL: http://${HARNESS_REVIEWER_CONTAINER:?}:8000/v1
+      HARNESS_REVIEWER_MODEL: ${HARNESS_REVIEWER_MODEL:-gpt-oss-safeguard-20b}
+      HARNESS_LISTEN: 172.30.250.10   # not 0.0.0.0, so tool servers on the sets' networks can't reach the API
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${HARNESS_HOME:?}/config:/config
+      - ${HARNESS_HOME:?}/data:/data
+      - ${HARNESS_HOME:?}/run:/run/harness
+    networks:
+      panel: {ipv4_address: 172.30.250.10}
+      review: {}
+      models: {}
+
+  panel:
+    <<: *sealed
+    container_name: harness-panel
+    command: [python, -m, harness.panel.app]
+    user: "${HARNESS_UID:?}:${HARNESS_UID:?}"
+    environment:
+      PANEL_DIR: /panel
+      PANEL_HOSTS: ${PANEL_HOSTS:?}
+      HARNESS_MANAGER_URL: http://harness-manager:8100
+    volumes:
+      - ${HARNESS_HOME:?}/panel:/panel
+    ports:
+      - "${PANEL_ADDRESS:?}:8443:8443"   # one address on the local network, never 0.0.0.0
+    networks: [panel, panel-edge]

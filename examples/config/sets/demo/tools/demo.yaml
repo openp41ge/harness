@@ -1,0 +1,6 @@
+image: harness:dev
+command: [python, -m, harness.toolservers.demo]
+tools:
+  now: read
+  save_note: write
+  list_notes: read

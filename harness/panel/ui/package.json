@@ -1,0 +1,16 @@
+{
+  "name": "harness-panel-ui",
+  "private": true,
+  "type": "module",
+  "description": "The admin panel's page, built into dist/ inside the Docker image: one script, one stylesheet, nothing fetched from anywhere else.",
+  "scripts": {
+    "build": "rm -rf dist && mkdir dist && esbuild src/main.js --bundle --format=esm --minify --target=es2022 --legal-comments=eof --outfile=dist/app.js && tailwindcss --input src/app.css --output dist/app.css --minify && cp index.html dist/index.html"
+  },
+  "devDependencies": {
+    "@tailwindcss/cli": "4.3.5",
+    "daisyui": "5.8.3",
+    "esbuild": "0.28.2",
+    "lit": "3.3.3",
+    "tailwindcss": "4.3.5"
+  }
+}

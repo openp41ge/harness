@@ -1,0 +1,72 @@
+# The openp41ge harness
+
+Business agents on your own hardware, with local models, kept apart in sealed containers, their
+every action checked by a reviewer model. Read `plans/` first: `2026-12-23-manager-agents-tools.md`
+is the design, `2026-12-23-policies.md` the reviewer.
+
+## What runs where
+
+It assumes no particular install. A deployment needs:
+
+- **a host** (Linux, Docker) for the manager (`harness-manager`), the admin panel (`harness-panel`,
+  HTTPS on one local address, port 8443), the reviewer (gpt-oss-safeguard, in a container the
+  manager reaches over its review network), and the agents' and tool servers' containers, which
+  the manager starts;
+- **one or more model servers** (vLLM, or any OpenAI-compatible server), named in its
+  `providers.yaml`, on the host or elsewhere.
+
+A deployment's own settings, config and records are kept in a repo of its own, never here: its
+settings file (`deploy/settings.example.env` says what goes in it), its config (providers, credential
+sets, agents), its businesses' tool servers and cloud accounts.
+
+## The code
+
+- `harness/manager.py`: the manager's API, for the panel only, with a token.
+- `harness/runs.py`: a run's life. The agent's container talks to the manager over a Unix socket;
+  the manager holds the conversation, calls the model, has each tool call reviewed, holds what
+  needs approval and records everything.
+- `harness/agent.py`: the agent's side, inside its sealed container: a thin loop.
+- `harness/reviewer.py`: one call per policy, in parallel; high severity holds.
+- `harness/launcher.py`: the fixed container templates. Configs never choose mounts, networks or
+  privileges.
+- `harness/config.py`: providers, policies, credential sets, tool servers and agents.
+- `harness/provider.py`: the provider layer (`provider/model`, OpenAI-compatible so far).
+- `harness/tools.py`: the MCP client for tool servers. `harness/toolservers/demo.py`: a demo one.
+  A business's own tool servers are images of their own, kept with that business. Tool servers
+  fetch and record only; they never call a model (the user's rule, 2026-12-24).
+- What a run's record keeps is set per agent (`keep`, `latest_only`), so an agent that reads
+  sensitive data can keep none of it.
+- `harness/panel/`: the panel (password sign-in, its own certificate, a proxy to the manager).
+- `harness/panel/ui/`: the panel's page, Lit components styled with Tailwind and DaisyUI (the user's
+  choice, 2026-12-23), built by the Dockerfile's first stage into one script and one stylesheet. The
+  page loads nothing from anywhere but the panel (the user's rule, 2026-12-23: no CDN, no downloads);
+  packages are pinned in `package-lock.json` and installed with their scripts off. To look at it
+  outside Docker: `npm ci --ignore-scripts && npm run build` there, then copy `dist/` to
+  `harness/panel/static/`.
+- `terraform/`: a module for a tool server's Google Cloud account with only the narrow grants it
+  needs (`terraform/README.md`). Each credential set's own root is kept with its deployment.
+- `policies/`: the policies, one file each, with examples both ways.
+- `examples/config/`: the config a new install starts from.
+
+## On the host
+
+```
+$HARNESS_HOME/app       this repo, copied by deploy/deploy.sh
+$HARNESS_HOME/config    providers.yaml and sets/: a git repo of its own; the panel commits each agent saved;
+                        each deploy adds the deployment's new config files, never replacing one
+$HARNESS_HOME/data      runs, approvals (per credential set)
+$HARNESS_HOME/run       one folder per live run, holding its socket
+$HARNESS_HOME/secrets   <set>/<credential>, mounted read-only into that set's tool servers only
+$HARNESS_HOME/panel     the password's hash and the panel's certificate
+$HARNESS_HOME/manager.env   the manager's token
+$HARNESS_HOME/settings.env  the deployment's settings, copied by deploy/deploy.sh
+```
+
+## Working on it
+
+- Tests: `python -m pytest` (needs `requirements.lock` installed). They run in the image on every
+  deploy, and must pass.
+- Deploy: `deploy/deploy.sh <settings file>`, from a computer that can ssh to the host.
+- Dependencies are pinned in `requirements.lock`, resolved for arm64, Python 3.12.
+  `requirements.txt` lists what's wanted directly.
+- In comments and notes, say which choices were the user's, with the date.
