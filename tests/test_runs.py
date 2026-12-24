@@ -35,7 +35,7 @@ class FakeProviders:
         self.adapter = adapter
 
     def resolve(self, ref):
-        return self.adapter, "qwen"
+        return self.adapter, "example-model"
 
 
 class FakeReviewer:

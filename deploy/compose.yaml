@@ -40,8 +40,8 @@ services:
       HARNESS_RUN: /run/harness
       HARNESS_HOST_RUN: ${HARNESS_HOME:?}/run
       HARNESS_HOST_SECRETS: ${HARNESS_HOME:?}/secrets
-      HARNESS_REVIEWER_URL: http://${HARNESS_REVIEWER_CONTAINER:?}:8000/v1
-      HARNESS_REVIEWER_MODEL: ${HARNESS_REVIEWER_MODEL:-gpt-oss-safeguard-20b}
+      HARNESS_REVIEWER_URL: ${HARNESS_REVIEWER_URL:?the reviewer's server}
+      HARNESS_REVIEWER_MODEL: ${HARNESS_REVIEWER_MODEL:?the reviewer's model}
       HARNESS_LISTEN: 172.30.250.10   # not 0.0.0.0, so tool servers on the sets' networks can't reach the API
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock

@@ -87,7 +87,7 @@ def test_an_agent_saves_and_loads_the_same(tmp_path):
 def test_an_agent_can_keep_nothing_it_reads():
     loaded = config.load(EXAMPLE, POLICIES)
     data = {
-        "model": "local/qwen4-35b-a3b", "instructions": "x", "tools": ["demo"],
+        "model": "local/example-model", "instructions": "x", "tools": ["demo"],
         "keep": {"reasoning": False, "content": False, "reply": False, "tool_results": ["demo.save_note"]},
         "latest_only": ["demo.list_notes"],
     }
@@ -102,7 +102,7 @@ def test_an_agent_can_keep_nothing_it_reads():
 def test_keep_names_only_the_agents_own_tools():
     loaded = config.load(EXAMPLE, POLICIES)
     set_ = loaded.sets["demo"]
-    base = {"model": "local/qwen4-35b-a3b", "instructions": "x", "tools": ["demo"]}
+    base = {"model": "local/example-model", "instructions": "x", "tools": ["demo"]}
     with pytest.raises(ConfigError):
         config.parse_agent(loaded.providers, loaded.policies, set_, "a", {**base, "keep": {"tool_results": ["demo.secret"]}})
     with pytest.raises(ConfigError):

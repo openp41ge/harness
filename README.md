@@ -6,12 +6,15 @@ is the design, `2026-12-23-policies.md` the reviewer.
 
 ## What runs where
 
-It assumes no particular install. A deployment needs:
+It assumes no particular install, and no model (the user's rules, 2026-12-24): the deployment
+names the reviewer's model in its settings, and each agent's model in its config. A deployment
+needs:
 
-- **a host** (Linux, Docker) for the manager (`harness-manager`), the admin panel (`harness-panel`,
-  HTTPS on one local address, port 8443), the reviewer (gpt-oss-safeguard, in a container the
-  manager reaches over its review network), and the agents' and tool servers' containers, which
-  the manager starts;
+- **a host** (Linux, Docker) for the manager (`harness-manager`), the admin panel
+  (`harness-panel`, HTTPS on one local address, port 8443), the reviewer (a model of the
+  deployment's choice that judges each action against a policy written in plain language, in a
+  container the manager reaches over its review network), and the agents' and tool servers'
+  containers, which the manager starts;
 - **one or more model servers** (vLLM, or any OpenAI-compatible server), named in its
   `providers.yaml`, on the host or elsewhere.
 

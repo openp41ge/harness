@@ -39,8 +39,13 @@ class Settings:
         self.host_run_dir = env.get("HARNESS_HOST_RUN", "")
         self.host_secrets_dir = env.get("HARNESS_HOST_SECRETS", "")
         self.image = env.get("HARNESS_IMAGE", "harness:dev")
-        self.reviewer_url = env.get("HARNESS_REVIEWER_URL", "http://vllm-safeguard:8000/v1")
-        self.reviewer_model = env.get("HARNESS_REVIEWER_MODEL", "gpt-oss-safeguard-20b")
+        # The harness assumes no model (the user's rule, 2026-12-24): the deployment names its
+        # reviewer, and the manager won't start without one.
+        self.reviewer_url = env.get("HARNESS_REVIEWER_URL", "")
+        self.reviewer_model = env.get("HARNESS_REVIEWER_MODEL", "")
+        missing = [name for name, value in (("HARNESS_REVIEWER_URL", self.reviewer_url), ("HARNESS_REVIEWER_MODEL", self.reviewer_model)) if not value]
+        if missing:
+            raise SystemExit(f"Set {' and '.join(missing)}: the reviewer's server and model, which the deployment chooses.")
         self.token = env.get("HARNESS_MANAGER_TOKEN", "")
         self.max_concurrent = int(env.get("HARNESS_MAX_CONCURRENT", "4"))
         self.hold_seconds = int(env.get("HARNESS_HOLD_SECONDS", "3600"))

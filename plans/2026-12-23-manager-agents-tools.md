@@ -18,7 +18,7 @@ The harness assumes no particular install (the user's rule, 2026-12-24): each de
 where things run, in its own settings (`deploy/settings.example.env`).
 
 - **The harness's host:** the manager, the agents' containers, the tool servers, and the reviewer
-  (gpt-oss-safeguard-20b, reachable only from the manager).
+  (a model the deployment names, reachable only from the manager).
 - **One or more model servers** (vLLM, or any OpenAI-compatible server), named in
   `providers.yaml`: on the same host or others, reachable only by the manager.
 
@@ -204,7 +204,7 @@ only fetch and record, and its record keeps only the ids of what it found.
 ## Built so far (2026-12-23)
 
 The manager, sealed agent containers, the reviewer's checks and holds, the panel, and a demo tool
-server run on the first deployment; see `README.md`. Tested end to end with Qwen4 and the reviewer: tool
+server run on the first deployment; see `README.md`. Tested end to end with a local model and the reviewer: tool
 calls reviewed per kind, a follow-up in the same container, and a held write refused.
 
 Where the build differs from the design above, for now:

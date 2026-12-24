@@ -5,7 +5,7 @@
 set -eu
 settings=$(cd "$(dirname "${1:?usage: deploy/deploy.sh <settings file>}")" && pwd)/$(basename "$1")
 . "$settings"
-: "${HARNESS_SSH_HOST:?}" "${HARNESS_HOME:?}" "${HARNESS_REVIEWER_CONTAINER:?}"
+: "${HARNESS_SSH_HOST:?}" "${HARNESS_HOME:?}" "${HARNESS_REVIEWER_CONTAINER:?}" "${HARNESS_REVIEWER_URL:?}" "${HARNESS_REVIEWER_MODEL:?}"
 HOST=$HARNESS_SSH_HOST
 cd "$(dirname "$0")/.."
 

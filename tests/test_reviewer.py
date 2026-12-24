@@ -1,3 +1,4 @@
+import pytest
 from harness.config import Policy
 from harness.reviewer import Action, Reviewer, Verdict, decide, parse_answer, user_prompt
 
@@ -58,3 +59,14 @@ async def test_an_unreachable_reviewer_gives_no_answer():
     verdicts = await Reviewer(FakeAdapter([ConnectionError("down")]), "m").review(Action("write", "s", "a", "t", "x"), [HIGH], {})
     assert verdicts[0].violation is None
     assert decide(verdicts) == "hold"
+
+
+def test_the_manager_needs_the_deployment_to_name_its_reviewer():
+    from harness.manager import Settings
+
+    with pytest.raises(SystemExit, match="HARNESS_REVIEWER_URL and HARNESS_REVIEWER_MODEL"):
+        Settings({})
+    with pytest.raises(SystemExit, match="HARNESS_REVIEWER_MODEL"):
+        Settings({"HARNESS_REVIEWER_URL": "http://reviewer:8000/v1"})
+    settings = Settings({"HARNESS_REVIEWER_URL": "http://reviewer:8000/v1", "HARNESS_REVIEWER_MODEL": "a-classifier"})
+    assert settings.reviewer_model == "a-classifier"

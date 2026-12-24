@@ -1,4 +1,5 @@
-# Model providers, as OpenClaw's models.providers: agents name a model as provider/model.
+# Model providers, as OpenClaw's models.providers: agents name a model as provider/model, from
+# whatever each provider serves. The harness assumes no model.
 providers:
   local:
     api: openai-completions
