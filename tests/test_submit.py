@@ -65,7 +65,7 @@ def test_a_wrong_submission_changes_nothing(tmp_path):
 
 
 def test_nothing_is_removed_unless_the_submission_says_so(tmp_path):
-    two = {**example(), "sets/demo/agents/second.yaml": "instructions: x\n"}
+    two = {**example(), "sets/demo/agents/second.yaml": "instructions: x\ntools: [demo]\nrecord_to: demo.record\n"}
     submit(tar_of(two), tmp_path, POLICIES, do_apply=True, remove=False)
     code, said = submit(tar_of(example()), tmp_path, POLICIES, do_apply=True, remove=False)
     assert code == 2 and "- sets/demo/agents/second.yaml" in said

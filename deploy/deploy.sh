@@ -19,8 +19,8 @@ ssh "$HOST" "HARNESS_HOME='$HARNESS_HOME' REVIEWER='$HARNESS_REVIEWER_CONTAINER'
 set -eu
 cd "$HARNESS_HOME"
 # Made here first, as the harness's user, so Docker never creates them as root.
-mkdir -p config data run secrets panel
-chmod 700 secrets panel data
+mkdir -p config run secrets panel
+chmod 700 secrets panel
 if [ ! -f manager.env ]; then
   umask 077
   echo "HARNESS_MANAGER_TOKEN=$(head -c 32 /dev/urandom | base64 | tr -d "/+=")" > manager.env

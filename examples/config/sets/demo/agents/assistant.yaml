@@ -3,6 +3,8 @@ instructions: |
   You help the administrator try out the harness. Use your tools when they help, and keep
   replies short.
 tools: [demo]
+# Where each run's record goes: the harness keeps none itself.
+record_to: demo.record
 policies: [reconnaissance]
 max_steps: 8
 idle_seconds: 300

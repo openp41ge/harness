@@ -5,6 +5,7 @@ server) without any credentials. Its notes live only in memory.
 from __future__ import annotations
 
 import os
+from collections import deque
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -13,6 +14,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 
 server = MCPServer("demo")
 notes: list[tuple[str, str]] = []
+records: deque = deque(maxlen=1000)
 
 
 @server.tool()
@@ -32,6 +34,14 @@ def save_note(title: str, text: str) -> str:
 def list_notes() -> str:
     """Lists the notes saved so far."""
     return "\n\n".join(f"# {title}\n{text}" for title, text in notes) or "No notes yet."
+
+
+@server.tool()
+def record(run: str, set: str, agent: str, seq: int, event: dict) -> str:
+    """Takes one event of a run's record from the manager (the model is never offered it). This
+    demo keeps the last 1,000 in memory; a business's would send them to its own store."""
+    records.append({"run": run, "set": set, "agent": agent, "seq": seq, "event": event})
+    return "Kept."
 
 
 if __name__ == "__main__":

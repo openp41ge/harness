@@ -34,12 +34,15 @@ async def test_listing_and_calling_tools(demo_server):
             await asyncio.sleep(0.1)
     else:
         raise AssertionError("The demo tool server didn't start.")
-    assert {tool["name"] for tool in listed} == {"now", "save_note", "list_notes"}
+    assert {tool["name"] for tool in listed} == {"now", "save_note", "list_notes", "record"}
     assert listed[0]["schema"]["type"] == "object"
     text, is_error = await tools.call("localhost", demo_server, "save_note", {"title": "a", "text": "b"})
     assert (text, is_error) == ("Saved. 1 notes kept.", False)
     text, _ = await tools.call("localhost", demo_server, "list_notes", {})
     assert text == "# a\nb"
+    event = {"at": "2026-12-24T00:00:00Z", "type": "user", "content": "hi"}
+    text, is_error = await tools.call("localhost", demo_server, "record", {"run": "r1", "set": "demo", "agent": "a", "seq": 0, "event": event})
+    assert (text, is_error) == ("Kept.", False)
 
 
 async def test_requests_for_another_host_name_are_refused(demo_server):

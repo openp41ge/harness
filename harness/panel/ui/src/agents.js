@@ -125,6 +125,7 @@ function agentPanel(overview, set, agent, base, sub) {
     ${row("Policies", html`<ul class="list-disc ml-5">${policies.map((p) => html`<li>${p.id} (${p.severity}${p.base ? ", every agent" : ""})</li>`)}</ul>`)}
     ${row("Schedule", agent.schedule ? html`<code>${agent.schedule.cron}</code>, ${set.timezone}${block(agent.schedule.message)}` : "None: it doesn't run.")}
     ${row("Limits", `${agent.max_steps} steps a message; waits ${agent.idle_seconds} seconds for a follow-up.`)}
+    ${row("Its record goes to", agent.record_to)}
     ${row("Kept in its record", notKept(agent.keep))}
     ${agent.latest_only.length ? row("Only the newest result stays in its context", agent.latest_only.join(", ")) : ""}`;
 }
@@ -151,7 +152,7 @@ class AgentRuns extends Page {
 
   view({ runs }) {
     const mine = runs.filter((run) => run.set === this.set && run.agent === this.agent);
-    if (!mine.length) return muted("No runs yet.");
+    if (!mine.length) return muted("None going on or just ended. Its record is kept by its business, not here.");
     return table(["Started", "Trigger", "Status", "Actions"], mine.map((run) => html`
       <tr class="hover:bg-base-200 cursor-pointer ${run.id === this.open ? "bg-base-200" : ""}" @click=${() => { location.hash = `${this.base}/${run.id}`; }}>
         <td class="whitespace-nowrap">${when(run.started)}</td>

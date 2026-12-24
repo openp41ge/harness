@@ -36,7 +36,6 @@ services:
     environment:
       HOME: /tmp
       HARNESS_CONFIG: /config
-      HARNESS_DATA: /data
       HARNESS_RUN: /run/harness
       HARNESS_HOST_RUN: ${HARNESS_HOME:?}/run
       HARNESS_HOST_SECRETS: ${HARNESS_HOME:?}/secrets
@@ -48,7 +47,6 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ${HARNESS_HOME:?}/config:/config
-      - ${HARNESS_HOME:?}/data:/data
       - ${HARNESS_HOME:?}/run:/run/harness
     networks:
       panel: {ipv4_address: 172.30.250.10}

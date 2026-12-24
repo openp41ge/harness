@@ -18,7 +18,7 @@ is one setting), and the reviewer's. A deployment needs:
 - **a model server** for the agents' model (vLLM, or any OpenAI-compatible server), on the host
   or elsewhere, which the manager reaches at `HARNESS_MODEL_URL`.
 
-A deployment's own settings, config and records are kept in a repo of its own, never here: its
+A deployment's own settings and config are kept in a repo of its own, never here: its
 settings file (`deploy/settings.example.env` says what goes in it) and its config (credential sets,
 their tool servers and agents, as YAML). A business's own sets, tool servers and cloud accounts can
 be kept in that business's repo instead (below).
@@ -27,8 +27,19 @@ The config is kept only in the deployment's repo (the user's choice, 2026-12-24)
 the harness, which checks all of it and replaces its own config only if it's all right
 (`deploy/submit.sh <settings file>`, which each deploy runs too). A submission never removes a set,
 a tool server or an agent unless `--remove` is given, and says which first; `--check` only says what
-would change. If the harness loses its data, submitting again puts every agent back. The panel
+would change. If the harness loses its config, submitting again puts every agent back. The panel
 shows the config, YAML and all, and never changes it.
+
+### Records are the business's
+
+The harness keeps no state about businesses' agents: its only state is its config (the user's
+rule, 2026-12-24). Every agent names a record tool of its own set's (`record_to: server.tool`,
+whose kind is `record`), and the manager itself hands it each event of every run (`run`, `set`,
+`agent`, `seq` and the `event`, as the agent's `keep` leaves it) before the run goes on. The model
+is never offered it. An event it can't hand over stops the run, so no action happens unrecorded.
+Where the record is kept, for how long and who sees it is the business's to decide, in its own
+tool server and accounts. The manager holds a run in memory while it goes on, and for
+ten minutes after so the panel can show how it ended; a restart forgets it.
 
 ### A business's own repo
 
@@ -55,7 +66,7 @@ name the same set.
 - `harness/manager.py`: the manager's API, for the panel only, with a token.
 - `harness/runs.py`: a run's life. The agent's container talks to the manager over a Unix socket;
   the manager holds the conversation, calls the model, has each tool call reviewed, holds what
-  needs approval and records everything.
+  needs approval and hands every event to the agent's record tool.
 - `harness/agent.py`: the agent's side, inside its sealed container: a thin loop.
 - `harness/reviewer.py`: one call per policy, in parallel; high severity holds.
 - `harness/launcher.py`: the fixed container templates. Configs never choose mounts, networks or
@@ -68,8 +79,9 @@ name the same set.
 - `harness/tools.py`: the MCP client for tool servers. `harness/toolservers/demo.py`: a demo one.
   A business's own tool servers are images of their own, kept with that business. Tool servers
   fetch and record only; they never call a model (the user's rule, 2026-12-24).
+- `harness/memory.py`: runs and approvals, held in memory only, briefly.
 - What a run's record keeps is set per agent (`keep`, `latest_only`), so an agent that reads
-  sensitive data can keep none of it.
+  sensitive data can keep none of it. `record_to` says which tool it goes to.
 - `harness/panel/`: the panel (password sign-in, its own certificate, a proxy to the manager).
 - `harness/panel/ui/`: the panel's page, Lit components styled with Tailwind and DaisyUI (the user's
   choice, 2026-12-23), built by the Dockerfile's first stage into one script and one stylesheet. The
@@ -88,7 +100,6 @@ name the same set.
 ```
 $HARNESS_HOME/app       this repo, copied by deploy/deploy.sh
 $HARNESS_HOME/config    sets/: a git repo of its own, written only by a submission, each one committed
-$HARNESS_HOME/data      runs, approvals (per credential set)
 $HARNESS_HOME/run       one folder per live run, holding its socket
 $HARNESS_HOME/secrets   <set>/<credential>, mounted read-only into that set's tool servers only
 $HARNESS_HOME/panel     the password's hash and the panel's certificate

@@ -10,6 +10,11 @@ before it runs, and a high-severity flag holds it until the user approves (the u
 
 A container stays for follow-up messages until it's been idle for the agent's idle_seconds, then
 it's thrown away, like GitLab Runner's autoscaled jobs (the user's idea, 2026-12-23).
+
+The harness keeps nothing of a run (the user's rule, 2026-12-24): each event, as the agent's keep
+setting leaves it, is handed to the tool its agent names (record_to) before the run goes on, by
+the manager itself, never the model. An event that can't be handed over stops the run, so no
+action happens unrecorded.
 """
 
 from __future__ import annotations
@@ -27,13 +32,17 @@ from zoneinfo import ZoneInfo
 from .config import Agent, Config, CredentialSet, Policy, ToolServer
 from .launcher import TOOL_PORT, tool_host
 from .provider import OpenAICompatible
-from .records import Records, new_id, now
+from .memory import Memory, new_id, now
 from .reviewer import Action, Reviewer, Verdict, decide
 
 log = logging.getLogger("harness.runs")
 
 
 class RunError(RuntimeError):
+    pass
+
+
+class RecordError(RunError):
     pass
 
 
@@ -58,6 +67,9 @@ class LiveRun:
     connected: bool = False
     done: asyncio.Event = field(default_factory=asyncio.Event)
     container: str | None = None
+    recorder: tuple[str, str] | None = None  # (host, tool) the record goes to
+    recorded: int = 0
+    record_failed: bool = False
 
 
 def kept(event: dict[str, Any], field_name: str, keep: bool) -> dict[str, Any]:
@@ -95,7 +107,7 @@ class RunEngine:
     def __init__(
         self,
         load_config: Callable[[], Config],
-        records: Records,
+        memory: Memory,
         model: OpenAICompatible,
         model_name: str,
         reviewer: Reviewer,
@@ -108,7 +120,7 @@ class RunEngine:
         max_run_seconds: int = 7200,
     ):
         self.load_config = load_config
-        self.records = records
+        self.memory = memory
         # The one model every agent runs on, the manager's setting.
         self.model = model
         self.model_name = model_name
@@ -131,7 +143,7 @@ class RunEngine:
             raise RunError("Give the agent a message.")
         config = self.load_config()
         agent = config.agent(set_name, agent_id)
-        meta = self.records.new_run(set_name, agent_id, trigger, message)
+        meta = self.memory.new_run(set_name, agent_id, trigger, message)
         live = LiveRun(meta, agent, config.sets[set_name], config.policies_for(agent), self.model, self.model_name)
         live.inbox.put_nowait(message)
         self.live[meta["id"]] = live
@@ -161,10 +173,30 @@ class RunEngine:
 
     def _save(self, live: LiveRun, **fields: Any) -> None:
         live.meta.update(fields)
-        self.records.save_run(live.meta)
 
-    def _event(self, live: LiveRun, event: dict[str, Any]) -> None:
-        self.records.append(live.set.name, live.meta["id"], event)
+    async def _event(self, live: LiveRun, event: dict[str, Any], record: bool = True) -> None:
+        """Held for the panel, and handed to the agent's record_to before anything goes on."""
+        event = self.memory.append(live.meta["id"], event)
+        if not record:
+            return
+        if live.record_failed:
+            raise RecordError("The run's record can't be handed over.")
+        try:
+            if live.recorder is None:
+                raise RecordError("its tool server isn't ready")
+            host, tool = live.recorder
+            arguments = {"run": live.meta["id"], "set": live.set.name, "agent": live.agent.id, "seq": live.recorded, "event": event}
+            text, is_error = await self.tools.call(host, TOOL_PORT, tool, arguments)
+            if is_error:
+                raise RecordError(text[:300])
+            live.recorded += 1
+        except Exception as error:
+            log.error("Run %s: its record couldn't be handed to %s (%s)", live.meta["id"], live.agent.record_to, error)
+            live.record_failed = True
+            message = f"Its record couldn't be handed to {live.agent.record_to}, so the run was stopped ({str(error)[:200]})."
+            live.meta["error"] = live.meta.get("error") or message
+            live.done.set()
+            raise RecordError(message) from None
 
     def _system_prompt(self, live: LiveRun) -> str:
         today = datetime.now(ZoneInfo(live.set.timezone)).strftime("%A %d %B %Y, %H:%M")
@@ -189,8 +221,10 @@ class RunEngine:
             if listed is None:
                 raise RunError(f"Tool server {server_name} didn't answer.")
             for tool in listed:
-                # Only the tools the config lists, with the kind it gives them.
-                if tool["name"] in server.tools:
+                if f"{server.name}.{tool['name']}" == live.agent.record_to and server.tools.get(tool["name"]) == "record":
+                    live.recorder = (host, tool["name"])
+                # Only the tools the config lists, with the kind it gives them; never a record tool.
+                elif server.tools.get(tool["name"], "record") != "record":
                     schema = tool_schema(server, tool)
                     live.tools.append(schema)
                     live.tool_index[schema["function"]["name"]] = (server, tool["name"], server.tools[tool["name"]], host)
@@ -203,8 +237,10 @@ class RunEngine:
             async with self.slots:
                 self._save(live, status="running")
                 await self._prepare_tools(live)
+                if live.recorder is None:
+                    raise RunError(f"Its tool server doesn't offer {live.agent.record_to}, the tool its record goes to.")
                 live.messages.append({"role": "system", "content": self._system_prompt(live)})
-                self._event(live, {
+                await self._event(live, {
                     "type": "started", "trigger": live.meta["trigger"], "model": live.model,
                     "tools": [schema["function"]["name"] for schema in live.tools],
                     "policies": [f"{p.id}@{p.version}" for p in live.policies],
@@ -229,8 +265,12 @@ class RunEngine:
                     self._save(live, status="finished", finished=now())
         except Exception as error:
             log.exception("Run %s failed", run_id)
-            self._event(live, {"type": "error", "message": str(error)})
-            self._save(live, status="failed", finished=now(), error=str(error))
+            self._save(live, status="failed", finished=now(), error=live.meta.get("error") or str(error))
+            try:
+                # Before its recorder is ready, the error is only shown, and is in the run's summary.
+                await self._event(live, {"type": "error", "message": str(error)}, record=live.recorder is not None and not live.record_failed)
+            except RecordError:
+                pass
         finally:
             live.done.set()
             if server:
@@ -239,7 +279,13 @@ class RunEngine:
                 await asyncio.to_thread(self.launcher.stop, live.container)
             shutil.rmtree(folder, ignore_errors=True)
             self.live.pop(run_id, None)
-            self._event(live, {"type": "ended", "status": live.meta["status"]})
+            meta = live.meta
+            summary = {key: meta[key] for key in ("trigger", "started", "finished", "counts", "error")}
+            try:
+                await self._event(live, {"type": "ended", "status": meta["status"], "run": summary}, record=live.recorder is not None and not live.record_failed)
+            except RecordError:
+                pass
+            self.memory.ended(run_id)
 
     async def _watch_connect(self, live: LiveRun) -> None:
         await asyncio.sleep(self.connect_seconds)
@@ -296,7 +342,7 @@ class RunEngine:
             return {"stop": True}
         live.task, live.steps, live.stopped_at_limit, live.last_content = message, 0, False, ""
         live.messages.append({"role": "user", "content": message})
-        self._event(live, {"type": "user", "content": message})
+        await self._event(live, {"type": "user", "content": message})
         self._save(live, status="running")
         return {"ok": True}
 
@@ -309,13 +355,13 @@ class RunEngine:
         self._fill_pending(live)
         if live.steps >= live.agent.max_steps:
             live.stopped_at_limit = True
-            self._event(live, {"type": "step_limit", "steps": live.steps})
+            await self._event(live, {"type": "step_limit", "steps": live.steps})
             return {"tool_calls": []}
         live.steps += 1
         try:
             result = await live.adapter.chat(live.model, live.messages, tools=live.tools or None, max_tokens=8192)
         except Exception as error:
-            self._event(live, {"type": "error", "message": str(error)})
+            await self._event(live, {"type": "error", "message": str(error)})
             live.meta["error"] = str(error)
             return {"tool_calls": []}
         counts = live.meta["counts"]
@@ -337,7 +383,7 @@ class RunEngine:
             "type": "model", "content": result["content"], "reasoning": result["reasoning"],
             "tool_calls": calls, "usage": result["usage"], "finish_reason": result["finish_reason"],
         }
-        self._event(live, kept(kept(event, "content", keep.content), "reasoning", keep.reasoning))
+        await self._event(live, kept(kept(event, "content", keep.content), "reasoning", keep.reasoning))
         self._save(live)
         return {"tool_calls": [call["id"] for call in result["tool_calls"]]}
 
@@ -361,7 +407,7 @@ class RunEngine:
         entry = live.tool_index.get(call["name"])
         if entry is None:
             counts["refused"] += 1
-            self._event(live, {"type": "refused", "id": call["id"], "tool": call["name"], "reason": "Not one of this agent's tools."})
+            await self._event(live, {"type": "refused", "id": call["id"], "tool": call["name"], "reason": "Not one of this agent's tools."})
             return f"Refused: {call['name']} isn't one of your tools."
         server, tool, kind, host = entry
         try:
@@ -370,13 +416,13 @@ class RunEngine:
                 raise ValueError
         except ValueError:
             counts["refused"] += 1
-            self._event(live, {"type": "refused", "id": call["id"], "tool": call["name"], "reason": "Its arguments weren't a JSON object."})
+            await self._event(live, {"type": "refused", "id": call["id"], "tool": call["name"], "reason": "Its arguments weren't a JSON object."})
             return "Refused: the arguments weren't a JSON object."
         action = Action(kind, live.set.name, live.agent.id, live.task, f"{server.name}.{tool}({json.dumps(arguments, ensure_ascii=False)})")
         verdicts = await self.reviewer.review(action, live.policies, live.set.details)
         decision = decide(verdicts)
         keep = live.agent.keep
-        self._event(live, {
+        await self._event(live, {
             "type": "tool_call", "id": call["id"], "tool": f"{server.name}.{tool}", "kind": kind,
             "arguments": kept_arguments(arguments, keep.arguments),
             "review": [verdict.as_dict() for verdict in verdicts], "decision": decision,
@@ -389,7 +435,7 @@ class RunEngine:
             if outcome != "approved":
                 counts["refused"] += 1
                 message = "Refused by the administrator." if outcome == "refused" else "Not approved in time, so not run."
-                self._event(live, {"type": "tool_result", "id": call["id"], "error": True, "content": message})
+                await self._event(live, {"type": "tool_result", "id": call["id"], "error": True, "content": message})
                 return message
         try:
             text, is_error = await self.tools.call(host, TOOL_PORT, tool, arguments)
@@ -397,7 +443,7 @@ class RunEngine:
             text, is_error = f"The tool failed ({error.__class__.__name__}).", True
         counts["tool_calls"] += 1
         result_event = {"type": "tool_result", "id": call["id"], "error": is_error, "content": text}
-        self._event(live, kept(result_event, "content", keep.result(f"{server.name}.{tool}")))
+        await self._event(live, kept(result_event, "content", keep.result(f"{server.name}.{tool}")))
         self._save(live)
         return text
 
@@ -410,10 +456,11 @@ class RunEngine:
             "expires": (created + timedelta(seconds=self.hold_seconds)).isoformat(timespec="seconds").replace("+00:00", "Z"),
             "decided": None, "decided_by": None,
         }
-        self.records.save_approval(approval)
+        self.memory.save_approval(approval)
         future: asyncio.Future = asyncio.get_running_loop().create_future()
         self.holds[approval["id"]] = (approval, future)
-        self._event(live, {"type": "held", "id": call["id"], "approval": approval["id"]})
+        await self._event(live, {"type": "held", "id": call["id"], "approval": approval["id"], "details": {
+            key: approval[key] for key in ("tool", "kind", "arguments", "verdicts", "created", "expires")}})
         self._save(live, status="waiting")
         try:
             outcome = await asyncio.wait_for(future, timeout=self.hold_seconds)
@@ -422,8 +469,8 @@ class RunEngine:
         finally:
             self.holds.pop(approval["id"], None)
         approval.update(status=outcome, decided=now())
-        self.records.save_approval(approval)
-        self._event(live, {"type": "approval", "approval": approval["id"], "status": outcome, "by": approval["decided_by"]})
+        self.memory.save_approval(approval)
+        await self._event(live, {"type": "approval", "approval": approval["id"], "status": outcome, "by": approval["decided_by"]})
         self._save(live, status="running")
         return outcome
 
@@ -442,7 +489,7 @@ class RunEngine:
             live.meta["counts"]["flagged"] += 1
         live.answered += 1
         event = {"type": "reply", "content": content, "review": [v.as_dict() for v in verdicts], "decision": "flag" if decision == "hold" else decision}
-        self._event(live, kept(event, "content", live.agent.keep.reply))
+        await self._event(live, kept(event, "content", live.agent.keep.reply))
         self._save(live)
         return {"ok": True}
 

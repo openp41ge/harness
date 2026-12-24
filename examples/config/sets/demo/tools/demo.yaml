@@ -4,3 +4,4 @@ tools:
   now: read
   save_note: write
   list_notes: read
+  record: record

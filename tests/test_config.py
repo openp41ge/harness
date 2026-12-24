@@ -74,7 +74,7 @@ def test_names_cant_climb_out_of_their_folder():
 def test_an_agent_can_keep_nothing_it_reads():
     loaded = config.load(EXAMPLE, POLICIES)
     data = {
-        "instructions": "x", "tools": ["demo"],
+        "instructions": "x", "tools": ["demo"], "record_to": "demo.record",
         "keep": {"reasoning": False, "content": False, "reply": False, "tool_results": ["demo.save_note"]},
         "latest_only": ["demo.list_notes"],
     }
@@ -87,13 +87,27 @@ def test_an_agent_can_keep_nothing_it_reads():
 def test_keep_names_only_the_agents_own_tools():
     loaded = config.load(EXAMPLE, POLICIES)
     set_ = loaded.sets["demo"]
-    base = {"instructions": "x", "tools": ["demo"]}
+    base = {"instructions": "x", "tools": ["demo"], "record_to": "demo.record"}
     with pytest.raises(ConfigError):
         config.parse_agent(loaded.policies, set_, "a", {**base, "keep": {"tool_results": ["demo.secret"]}})
     with pytest.raises(ConfigError):
         config.parse_agent(loaded.policies, set_, "a", {**base, "keep": {"thoughts": False}})
     with pytest.raises(ConfigError):
         config.parse_agent(loaded.policies, set_, "a", {**base, "latest_only": ["other.now"]})
+
+
+def test_every_agent_names_a_record_tool_of_its_own():
+    # The harness keeps no records itself (the user's rule, 2026-12-24).
+    loaded = config.load(EXAMPLE, POLICIES)
+    set_ = loaded.sets["demo"]
+    base = {"instructions": "x", "tools": ["demo"]}
+    assert config.parse_agent(loaded.policies, set_, "a", {**base, "record_to": "demo.record"}).record_to == "demo.record"
+    with pytest.raises(ConfigError, match="record_to"):
+        config.parse_agent(loaded.policies, set_, "a", base)
+    with pytest.raises(ConfigError, match="kind record"):
+        config.parse_agent(loaded.policies, set_, "a", {**base, "record_to": "demo.save_note"})
+    with pytest.raises(ConfigError, match="record_to"):
+        config.parse_agent(loaded.policies, set_, "a", {**base, "tools": [], "record_to": "demo.record"})
 
 
 def test_a_tool_server_has_no_way_out_unless_its_config_says_so():

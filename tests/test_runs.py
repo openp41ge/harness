@@ -11,7 +11,7 @@ import pytest
 
 from harness import agent as agent_loop
 from harness import config
-from harness.records import Records
+from harness.memory import Memory
 from harness.reviewer import Verdict
 from harness.runs import RunEngine, RunError
 
@@ -66,13 +66,20 @@ class FakeLauncher:
 class FakeTools:
     def __init__(self):
         self.calls = []
+        self.recorded = []
+        self.record_fails_at = None  # the seq the recorder refuses, if any
 
     async def list_tools(self, host, port):
         schema = {"type": "object"}
         # `secret` isn't in the config, so it must never be offered.
-        return [{"name": name, "description": name, "schema": schema} for name in ("now", "save_note", "list_notes", "secret")]
+        return [{"name": name, "description": name, "schema": schema} for name in ("now", "save_note", "list_notes", "secret", "record")]
 
     async def call(self, host, port, name, arguments):
+        if name == "record":
+            if arguments["seq"] == self.record_fails_at:
+                return "The store is down.", True
+            self.recorded.append(arguments)
+            return "Kept.", False
         self.calls.append((name, arguments))
         return f"result of {name}", False
 
@@ -91,7 +98,7 @@ def setup():
 def engine_for(folder, adapter, hold_seconds=5):
     tools = FakeTools()
     engine = RunEngine(
-        lambda: config.load(folder / "config", ROOT / "policies"), Records(folder / "data"), adapter, "example-model",
+        lambda: config.load(folder / "config", ROOT / "policies"), Memory(), adapter, "example-model",
         FakeReviewer(), FakeLauncher(folder / "run"), tools, folder / "run", hold_seconds=hold_seconds, connect_seconds=5,
     )
     return engine, tools
@@ -99,9 +106,9 @@ def engine_for(folder, adapter, hold_seconds=5):
 
 async def finished(engine, meta, seconds=15):
     for _ in range(int(seconds * 20)):
-        run = engine.records.run(meta["set"], meta["id"])
-        if run["status"] in ("finished", "failed"):
-            return run, engine.records.events(meta["set"], meta["id"])
+        run = engine.memory.run(meta["set"], meta["id"])
+        if run["status"] in ("finished", "failed") and meta["id"] not in engine.live:
+            return run, engine.memory.events(meta["set"], meta["id"])
         await asyncio.sleep(0.05)
     raise AssertionError(f"The run didn't finish: {run}")
 
@@ -127,6 +134,11 @@ async def test_a_tool_call_is_reviewed_run_and_answered(setup):
     assert reply["content"] == "It is noon."
     assert next(event for event in events if event["type"] == "model")["reasoning"] == "thinking it over"
     assert run["counts"]["tool_calls"] == 1 and run["counts"]["model_calls"] == 2
+    # Every event went to the agent's record tool, in order, and the model was never offered it.
+    assert [r["event"] for r in tools.recorded] == events
+    assert [r["seq"] for r in tools.recorded] == list(range(len(events)))
+    assert {(r["run"], r["set"], r["agent"]) for r in tools.recorded} == {(meta["id"], "demo", "assistant")}
+    assert tools.recorded[-1]["event"]["run"]["counts"]["tool_calls"] == 1
 
 
 async def wait_for_hold(engine):
@@ -142,14 +154,14 @@ async def test_a_held_action_runs_once_approved(setup):
     engine, tools = engine_for(setup, adapter)
     meta = await engine.start("demo", "assistant", "Save a note", "test")
     approval_id = await wait_for_hold(engine)
-    assert engine.records.run("demo", meta["id"])["status"] == "waiting"
+    assert engine.memory.run("demo", meta["id"])["status"] == "waiting"
     assert tools.calls == []  # nothing runs while it's held
     with pytest.raises(RunError):
         engine.decide("other-set", approval_id, True, "test")
     engine.decide("demo", approval_id, True, "test")
     run, events = await finished(engine, meta)
     assert tools.calls == [("save_note", {"title": "bad", "text": "x"})]
-    assert engine.records.approvals()[0]["status"] == "approved"
+    assert engine.memory.approvals()[0]["status"] == "approved"
     assert run["counts"]["held"] == 1 and run["counts"]["refused"] == 0
 
 
@@ -170,7 +182,7 @@ async def test_a_hold_not_decided_in_time_is_refused(setup):
     meta = await engine.start("demo", "assistant", "Save a note", "test")
     run, _ = await finished(engine, meta)
     assert tools.calls == []
-    assert engine.records.approvals()[0]["status"] == "expired"
+    assert engine.memory.approvals()[0]["status"] == "expired"
 
 
 async def test_tools_it_wasnt_given_are_refused(setup):
@@ -197,7 +209,7 @@ async def test_a_follow_up_reuses_the_same_container(setup):
     engine, tools = engine_for(setup, adapter)
     meta = await engine.start("demo", "assistant", "One", "test")
     for _ in range(100):
-        if engine.records.run("demo", meta["id"])["status"] == "idle":
+        if engine.memory.run("demo", meta["id"])["status"] == "idle":
             break
         await asyncio.sleep(0.02)
     engine.follow_up("demo", meta["id"], "Two")
@@ -208,13 +220,25 @@ async def test_a_follow_up_reuses_the_same_container(setup):
         engine.follow_up("demo", meta["id"], "Three")  # thrown away once idle
 
 
-def test_a_restart_marks_unfinished_runs_and_holds(tmp_path):
-    records = Records(tmp_path)
-    run = records.new_run("demo", "assistant", "test", "hi")
-    records.save_approval({"id": "a1", "set": "demo", "status": "pending", "created": "2026-12-23T00:00:00Z"})
-    records.mark_interrupted()
-    assert records.run("demo", run["id"])["status"] == "interrupted"
-    assert records.approvals()[0]["status"] == "expired"
+async def test_an_action_whose_record_cant_be_handed_over_never_runs(setup):
+    adapter = FakeAdapter([{"calls": [call("demo__now")]}, {"content": "It is noon."}])
+    engine, tools = engine_for(setup, adapter)
+    tools.record_fails_at = 3  # started, user, model: then the tool call itself
+    meta = await engine.start("demo", "assistant", "What time is it?", "test")
+    run, events = await finished(engine, meta)
+    assert run["status"] == "failed" and "couldn't be handed to demo.record" in run["error"]
+    assert tools.calls == []
+    assert [r["event"]["type"] for r in tools.recorded] == ["started", "user", "model"]
+
+
+def test_ended_runs_are_let_go_and_nothing_is_written(tmp_path):
+    memory = Memory(linger_seconds=0)
+    run = memory.new_run("demo", "assistant", "test", "hi")
+    memory.save_approval({"id": "a1", "set": "demo", "run": run["id"], "status": "approved", "created": "2026-12-24T00:00:00Z"})
+    memory.append(run["id"], {"type": "user", "content": "hi"})
+    assert memory.run("other", run["id"]) is None and memory.run("demo", run["id"]) == run
+    memory.ended(run["id"])
+    assert memory.runs() == [] and memory.approvals() == [] and memory.events("demo", run["id"]) == []
 
 
 async def test_what_an_agent_doesnt_keep_never_reaches_the_record(setup):
@@ -229,8 +253,10 @@ async def test_what_an_agent_doesnt_keep_never_reaches_the_record(setup):
     meta = await engine.start("demo", "assistant", "Go", "test")
     run, events = await finished(engine, meta)
     assert run["status"] == "finished", run
-    stored = (setup / "data").rglob("*")
-    text = "".join(path.read_text() for path in stored if path.is_file())
+    import json
+
+    assert not any(path.is_file() for path in setup.rglob("*") if "config" not in path.parts)  # nothing on disk
+    text = json.dumps(tools.recorded)
     assert "SECRET" not in text and "thinking it over" not in text and "result of now" not in text
     assert "result of list_notes" in text  # the one tool whose result is kept
     # The model still had all of it, in memory, and only the newest result of `now`.

@@ -32,6 +32,9 @@ TOOL_NAME = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 
 # What a tool does, so each policy only reviews the kinds it applies to.
 KINDS = ("read", "write", "network", "exec", "reply")
+# A record tool takes a run's record from the manager, never a call from the model, so no policy
+# reviews it: the harness keeps no records itself (the user's rule, 2026-12-24).
+RECORD = "record"
 SEVERITIES = ("high", "medium", "low")
 
 
@@ -120,6 +123,8 @@ class Agent:
     # Tools whose older results leave the model's context once a newer one comes, so a long
     # read in batches stays within it ("server.tool").
     latest_only: tuple[str, ...] = ()
+    # The tool (of kind record, "server.tool") the manager hands each event of its runs to.
+    record_to: str = ""
 
 
 @dataclass(frozen=True)
@@ -211,8 +216,8 @@ def parse_tool_server(set_: CredentialSet, name: str, data: Any) -> ToolServer:
     for tool, kind in tools.items():
         if not isinstance(tool, str) or not TOOL_NAME.match(tool):
             raise ConfigError(f"Tool server {name}: {tool!r} isn't a tool name.")
-        if kind not in KINDS or kind == "reply":
-            raise ConfigError(f"Tool server {name}: tool {tool}'s kind must be read, write, network or exec.")
+        if kind != RECORD and (kind not in KINDS or kind == "reply"):
+            raise ConfigError(f"Tool server {name}: tool {tool}'s kind must be read, write, network, exec or record.")
     credentials = _strings(data.get("credentials"), f"Tool server {name}: credentials")
     for credential in credentials:
         if credential not in set_.credentials:
@@ -259,6 +264,13 @@ def parse_agent(policies: dict[str, Policy], set_: CredentialSet, agent_id: str,
         if not raw["message"].strip():
             raise ConfigError(f"Agent {agent_id}: a schedule needs the message it starts with.")
         schedule = Schedule(raw["cron"], raw["message"])
+    record_to = data.get("record_to")
+    if not isinstance(record_to, str) or not record_to:
+        raise ConfigError(f"Agent {agent_id}: give it record_to, the tool its runs' records are handed to (server.tool): the harness keeps none itself.")
+    _tool_ref(set_, agent_id, tools, record_to, "record_to")
+    server, _, tool = record_to.partition(".")
+    if set_.tool_servers[server].tools[tool] != RECORD:
+        raise ConfigError(f"Agent {agent_id}: record_to names {record_to}, which isn't a tool of kind record.")
     keep = parse_keep(set_, agent_id, tools, data.get("keep"))
     latest_only = _strings(data.get("latest_only"), f"Agent {agent_id}: latest_only")
     for tool in latest_only:
@@ -269,7 +281,7 @@ def parse_agent(policies: dict[str, Policy], set_: CredentialSet, agent_id: str,
         raise ConfigError(f"Agent {agent_id}: max_steps must be 1 to 200.")
     if not isinstance(idle_seconds, int) or not 0 <= idle_seconds <= 3600:
         raise ConfigError(f"Agent {agent_id}: idle_seconds must be 0 to 3600.")
-    return Agent(set_.name, agent_id, name, instructions, tools, extra, schedule, max_steps, idle_seconds, keep, latest_only)
+    return Agent(set_.name, agent_id, name, instructions, tools, extra, schedule, max_steps, idle_seconds, keep, latest_only, record_to)
 
 
 def _tool_ref(set_: CredentialSet, agent_id: str, tool_servers: tuple[str, ...], ref: str, what: str) -> None:

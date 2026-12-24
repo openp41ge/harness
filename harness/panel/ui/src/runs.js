@@ -1,4 +1,6 @@
-// Every run, and one run's record: messages, thinking, tool calls with each policy's verdict, holds.
+// The runs going on, and those ended in the last few minutes, and one run's events: messages,
+// thinking, tool calls with each policy's verdict, holds. The harness keeps nothing of them after
+// that (the user's rule, 2026-12-24): each agent's record goes to its business (record_to).
 // A run opens in a panel over the list (#runs/<set>/<run>), as everywhere in the panel.
 import { html } from "lit";
 import { Page, alertBox, api } from "./base.js";
@@ -29,7 +31,7 @@ class Runs extends Page {
           <td>${badge(run.status)}</td>
           <td class="text-xs whitespace-nowrap">${run.counts.tool_calls} tools, ${run.counts.held} held, ${run.counts.flagged} flagged</td>
           <td class="text-xs text-base-content/60 max-w-md truncate">${run.first_message}</td>
-        </tr>`)) : muted("No runs yet. Agents run on their schedules.")}
+        </tr>`)) : muted("No runs going on or just ended. Agents run on their schedules; each run's record is kept by its business, not here.")}
       <harness-stack base="runs" .levels=${open}></harness-stack>`;
   }
 }

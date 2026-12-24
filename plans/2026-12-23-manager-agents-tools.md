@@ -58,9 +58,10 @@ on the host. Hence:
   soon after reuses the same container. The manager caps how many run at once.
 - **A sealed container:** no network except its connection to the manager, no Docker socket,
   non-root, read-only except a scratch folder, no privileges.
-- **What's kept, and where:** transcripts, each agent's memory, approvals and the audit record are
-  kept by the manager, out of the agents' reach. An agent asks the manager to save memory, and
-  can't edit the record.
+- **What's kept, and where:** nothing about businesses' runs, by the harness. Its only state is
+  its config (the user's rule, 2026-12-24). The manager hands each event of a run to the record
+  tool its agent names (`record_to`), out of the model's reach, and the business keeps it where
+  and for as long as it decides. Runs and approvals are held in memory only while they go on.
 
 ## Credential sets: the outermost boundary
 
@@ -76,7 +77,7 @@ across sets (the user's rule, 2026-12-23). The set is therefore the boundary for
 - a tool server and its service account belong to exactly one set. The account has access only to
   what its own tools read, so only related tools are grouped;
 - each set's tool servers are on an internal network of their own;
-- transcripts, memory, approvals and the audit record are kept per set;
+- each set's records go to a record tool of that set's own;
 - policy text is shared.
 
 ```
@@ -196,6 +197,8 @@ panels that open over each other from the right.
 - **Approvals are given here.**
 - Transcripts hold whatever an agent saw, so for agents that see sensitive data the panel's
   records are sensitive too: such an agent's config keeps those results out of the record.
+- The panel shows runs only while they go on and for a few minutes after; history is in each
+  business's own store and admin pages (the user's rule, 2026-12-24).
 
 ## Jobs
 

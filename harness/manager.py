@@ -1,6 +1,7 @@
 """The manager: plain code that reads configs, starts agents' and tool servers' containers,
-reviews every action, holds what needs approval, and records everything. It holds no model and
-never runs anything a model wrote.
+reviews every action, holds what needs approval, and hands every event to the record tool each
+agent names. It holds no model, never runs anything a model wrote, and keeps nothing of
+businesses' runs: its only state is its config (the user's rule, 2026-12-24).
 
 Its API is for the admin panel only, on an internal network, with a token the panel holds.
 """
@@ -22,7 +23,7 @@ from pydantic import BaseModel, Field
 from . import config as configuration
 from .config import ConfigError
 from .provider import OpenAICompatible, Provider
-from .records import Records
+from .memory import Memory
 from .reviewer import Reviewer
 from .runs import RunEngine, RunError
 
@@ -33,7 +34,6 @@ class Settings:
     def __init__(self, env: dict[str, str] = os.environ):  # type: ignore[assignment]
         self.config_dir = Path(env.get("HARNESS_CONFIG", "/config"))
         self.policies_dir = Path(env.get("HARNESS_POLICIES", "/app/policies"))
-        self.data_dir = Path(env.get("HARNESS_DATA", "/data"))
         self.run_dir = Path(env.get("HARNESS_RUN", "/run/harness"))
         self.host_run_dir = env.get("HARNESS_HOST_RUN", "")
         self.host_secrets_dir = env.get("HARNESS_HOST_SECRETS", "")
@@ -51,6 +51,8 @@ class Settings:
         self.token = env.get("HARNESS_MANAGER_TOKEN", "")
         self.max_concurrent = int(env.get("HARNESS_MAX_CONCURRENT", "4"))
         self.hold_seconds = int(env.get("HARNESS_HOLD_SECONDS", "3600"))
+        # How long an ended run stays in memory for the panel to show how it ended.
+        self.linger_seconds = int(env.get("HARNESS_LINGER_SECONDS", "600"))
 
 
 class MessageBody(BaseModel):
@@ -63,7 +65,6 @@ class DecisionBody(BaseModel):
 
 
 def create_app(settings: Settings, engine: RunEngine | None = None, client: httpx.AsyncClient | None = None) -> FastAPI:
-    records = Records(settings.data_dir)
     load = lambda: configuration.load(settings.config_dir, settings.policies_dir)  # noqa: E731
     state: dict[str, Any] = {"engine": engine, "client": client}
 
@@ -76,11 +77,10 @@ def create_app(settings: Settings, engine: RunEngine | None = None, client: http
 
             http = httpx.AsyncClient()
             state["client"] = http
-            records.mark_interrupted()
             model = OpenAICompatible(Provider("model", settings.model_url.rstrip("/")), http)
             reviewer_adapter = OpenAICompatible(Provider("reviewer", settings.reviewer_url.rstrip("/")), http)
             state["engine"] = RunEngine(
-                load, records, model, settings.model, Reviewer(reviewer_adapter, settings.reviewer_model),
+                load, Memory(settings.linger_seconds), model, settings.model, Reviewer(reviewer_adapter, settings.reviewer_model),
                 Launcher(settings.image, settings.host_run_dir, settings.host_secrets_dir, settings.model), MCPTools(), settings.run_dir,
                 max_concurrent=settings.max_concurrent, hold_seconds=settings.hold_seconds,
             )
@@ -130,7 +130,7 @@ def create_app(settings: Settings, engine: RunEngine | None = None, client: http
                         {
                             "id": a.id, "name": a.name, "instructions": a.instructions, "tools": a.tools,
                             "policies": a.policies, "max_steps": a.max_steps, "idle_seconds": a.idle_seconds,
-                            "keep": a.keep.as_dict(), "latest_only": a.latest_only,
+                            "keep": a.keep.as_dict(), "latest_only": a.latest_only, "record_to": a.record_to,
                             "schedule": {"cron": a.schedule.cron, "message": a.schedule.message} if a.schedule else None,
                             "yaml": text("sets", s.name, "agents", f"{a.id}.yaml"),
                         }
@@ -158,21 +158,22 @@ def create_app(settings: Settings, engine: RunEngine | None = None, client: http
 
     @app.get("/api/runs", dependencies=[Depends(authorised)])
     def runs() -> dict[str, Any]:
-        return {"runs": records.runs()}
+        return {"runs": run_engine().memory.runs()}
 
     @app.get("/api/sets/{set_name}/runs/{run_id}", dependencies=[Depends(authorised)])
     def run(set_name: str, run_id: str) -> dict[str, Any]:
         try:
-            meta = records.run(set_name, run_id)
+            meta = run_engine().memory.run(set_name, run_id)
         except ValueError:
             meta = None
         if not meta:
-            raise HTTPException(404, "There's no such run.")
-        return {"run": meta, "events": records.events(set_name, run_id), "live": run_id in run_engine().live}
+            raise HTTPException(404, "That run isn't held any more: the harness holds a run only while it goes on and for a few minutes after. Its record is with its business.")
+        return {"run": meta, "events": run_engine().memory.events(set_name, run_id), "live": run_id in run_engine().live}
 
     @app.get("/api/approvals", dependencies=[Depends(authorised)])
     def approvals() -> dict[str, Any]:
-        return {"pending": records.approvals("pending"), "recent": records.approvals(limit=50)}
+        memory = run_engine().memory
+        return {"pending": memory.approvals("pending"), "recent": memory.approvals(limit=50)}
 
     @app.post("/api/sets/{set_name}/approvals/{approval_id}", dependencies=[Depends(authorised)])
     def decide(set_name: str, approval_id: str, body: DecisionBody) -> dict[str, Any]:
