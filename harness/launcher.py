@@ -43,8 +43,17 @@ def tool_host(server: ToolServer) -> str:
     return f"harness-tool-{server.set}-{server.name}"
 
 
+def egress_network(server: ToolServer) -> str:
+    return f"harness-egress-{server.set}-{server.name}"
+
+
+# A tool server's way out, when its config allows one: a network of its own, with nothing else on
+# it, so no other container (another set's tool server among them) can be reached through it.
+EGRESS_OPTIONS = {"com.docker.network.bridge.enable_icc": "false"}
+
+
 def tool_fingerprint(server: ToolServer, image_id: str) -> str:
-    data = {"image": image_id, "command": server.command, "credentials": server.credentials, "env": server.env, "template": TOOL_TEMPLATE}
+    data = {"image": image_id, "command": server.command, "credentials": server.credentials, "env": server.env, "egress": server.egress, "template": TOOL_TEMPLATE}
     return hashlib.sha256(json.dumps(data, sort_keys=True, default=list).encode()).hexdigest()[:16]
 
 
@@ -109,7 +118,7 @@ class Launcher:
             self.docker.types.Mount(f"/run/secrets/{credential}", f"{self.host_secrets_dir}/{server.set}/{credential}", type="bind", read_only=True)
             for credential in server.credentials
         ]
-        self.client.containers.run(
+        container = self.client.containers.create(
             server.image,
             list(server.command) or None,
             name=name,
@@ -118,7 +127,17 @@ class Launcher:
             mounts=mounts,
             environment={**server.env, "HARNESS_SET": server.set, "HARNESS_TOOL_PORT": str(TOOL_PORT)},
             labels={LABEL: "tool", f"{LABEL}.set": server.set, f"{LABEL}.fingerprint": fingerprint},
-            detach=True,
             **TOOL_TEMPLATE,
         )
+        if server.egress:
+            self._egress(server).connect(container)
+        container.start()
         return name
+
+    def _egress(self, server: ToolServer):
+        name = egress_network(server)
+        try:
+            return self.client.networks.get(name)
+        except self.docker.errors.NotFound:
+            return self.client.networks.create(name, driver="bridge", internal=False, options=EGRESS_OPTIONS,
+                                               labels={LABEL: "egress", f"{LABEL}.set": server.set, f"{LABEL}.tool": server.name})

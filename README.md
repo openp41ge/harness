@@ -28,7 +28,8 @@ sets, agents), its businesses' tool servers and cloud accounts.
 - `harness/agent.py`: the agent's side, inside its sealed container: a thin loop.
 - `harness/reviewer.py`: one call per policy, in parallel; high severity holds.
 - `harness/launcher.py`: the fixed container templates. Configs never choose mounts, networks or
-  privileges.
+  privileges; a tool server's config can only say `egress: true`, which gives it a way out to the
+  internet on a network of its own. Agents never have one.
 - `harness/config.py`: providers, policies, credential sets, tool servers and agents.
 - `harness/provider.py`: the provider layer (`provider/model`, OpenAI-compatible so far).
 - `harness/tools.py`: the MCP client for tool servers. `harness/toolservers/demo.py`: a demo one.

@@ -77,6 +77,10 @@ class ToolServer:
     tools: dict[str, str]  # tool name -> kind
     credentials: tuple[str, ...]
     env: dict[str, str]
+    # Whether it may reach the internet, on a network of its own (the user's choice, 2026-12-24:
+    # a tool server whose calls are fixed in its code, with no dependencies to go wrong, needs no
+    # proxy to gate them). Every other tool server, and every agent, has no way out.
+    egress: bool = False
 
 
 @dataclass(frozen=True)
@@ -248,7 +252,10 @@ def parse_tool_server(set_: CredentialSet, name: str, data: Any) -> ToolServer:
     env = data.get("env") or {}
     if not isinstance(env, dict) or not all(isinstance(k, str) and re.match(r"^[A-Z][A-Z0-9_]*$", k) and isinstance(v, str) for k, v in env.items()):
         raise ConfigError(f"Tool server {name}: env must map variable names to text.")
-    return ToolServer(set_.name, name, image, _strings(data.get("command"), f"Tool server {name}: command"), dict(tools), credentials, dict(env))
+    egress = data.get("egress", False)
+    if not isinstance(egress, bool):
+        raise ConfigError(f"Tool server {name}: egress must be true or false.")
+    return ToolServer(set_.name, name, image, _strings(data.get("command"), f"Tool server {name}: command"), dict(tools), credentials, dict(env), egress)
 
 
 def parse_agent(config_providers: dict[str, Provider], policies: dict[str, Policy], set_: CredentialSet, agent_id: str, data: Any) -> Agent:

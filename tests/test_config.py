@@ -109,3 +109,13 @@ def test_keep_names_only_the_agents_own_tools():
         config.parse_agent(loaded.providers, loaded.policies, set_, "a", {**base, "keep": {"thoughts": False}})
     with pytest.raises(ConfigError):
         config.parse_agent(loaded.providers, loaded.policies, set_, "a", {**base, "latest_only": ["other.now"]})
+
+
+def test_a_tool_server_has_no_way_out_unless_its_config_says_so():
+    loaded = config.load(EXAMPLE, POLICIES)
+    set_ = loaded.sets["demo"]
+    base = {"image": "harness:dev", "tools": {"now": "read"}}
+    assert not config.parse_tool_server(set_, "t", base).egress
+    assert config.parse_tool_server(set_, "t", {**base, "egress": True}).egress
+    with pytest.raises(ConfigError):
+        config.parse_tool_server(set_, "t", {**base, "egress": "google.com"})

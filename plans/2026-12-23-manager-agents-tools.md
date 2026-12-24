@@ -28,7 +28,7 @@ where things run, in its own settings (`deploy/settings.example.env`).
                    │  └──── reviewer (beside the manager)
                    ├──▶ agent containers (one per running agent, no network)
                    └──▶ tool servers (internal network, the manager only)
-                              └──▶ GCP and other services, through an egress allowlist
+                              └──▶ GCP and other services, if its config allows
 ```
 
 ## The manager
@@ -108,9 +108,14 @@ Each tool, or group of tools, is a service in a container of its own on the harn
   refuses any other. The tool server is told which agent is asking and checks its own list too.
   Where agents need different access (support logs and security logs), they get separate
   instances of the same tool server, each with its own service account.
-- **Outbound traffic:** only a tool server that needs the internet gets it, and only to its own
-  hosts (for `gcp-logs`, Google's APIs), through an egress proxy with an allowlist. Everything else
-  is blocked and logged.
+- **Outbound traffic:** only a tool server whose config says `egress: true` gets it, on a network
+  of its own with nothing else on it; every other tool server, and every agent, has no way out. No
+  egress proxy (the user's choice, 2026-12-24, in place of the allowlist proxy first planned): a
+  tool server's addresses are fixed in its own code, no tool takes one, and it follows no
+  redirects, so it only reaches elsewhere if the code running isn't ours. That risk is met at its
+  source instead: tool servers are written with as few dependencies as possible, ideally none (the
+  user's choice, 2026-12-24: avoid dependencies, build what we need), rather than gated by another
+  container.
 - **The protocol:** MCP is worth using, so tool servers follow a standard and the provider layer
   stays close to OpenClaw. A third-party MCP server is still code run on the host: it is read
   and pinned before use, like the models.
@@ -209,8 +214,9 @@ Where the build differs from the design above, for now:
 - **The manager holds the conversation**, not the agent's container, so the record can't be forged
   from inside it. The container only drives the loop; it matters once tools run code.
 - **Replies are flagged, not held**, since they only go to the panel.
-- **Not built yet:** agents' memory, the egress firewall (the manager and the panel's published
-  network can still reach the internet; agents and tool servers can't), a schedule's missed runs
+- **Not built yet:** agents' memory, limiting the manager's own way out (the manager and the
+  panel's published network can still reach the internet; agents can't, nor can tool servers but
+  those whose config allows it), a schedule's missed runs
   while the manager is down, and the Anthropic adapter.
 
 ## The damage a miss can do
