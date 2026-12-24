@@ -14,7 +14,7 @@ networks:
   review:         # the manager and the reviewer model (made by deploy.sh, which connects the reviewer)
     name: harness-review
     external: true
-  models:         # the manager's way out to the model servers named in providers.yaml
+  models:         # the manager's way out to the agents' model server (HARNESS_MODEL_URL)
     name: harness-models
 
 x-sealed: &sealed
@@ -40,6 +40,8 @@ services:
       HARNESS_RUN: /run/harness
       HARNESS_HOST_RUN: ${HARNESS_HOME:?}/run
       HARNESS_HOST_SECRETS: ${HARNESS_HOME:?}/secrets
+      HARNESS_MODEL_URL: ${HARNESS_MODEL_URL:?the agents' model server}
+      HARNESS_MODEL: ${HARNESS_MODEL:?the agents' model}
       HARNESS_REVIEWER_URL: ${HARNESS_REVIEWER_URL:?the reviewer's server}
       HARNESS_REVIEWER_MODEL: ${HARNESS_REVIEWER_MODEL:?the reviewer's model}
       HARNESS_LISTEN: 172.30.250.10   # not 0.0.0.0, so tool servers on the sets' networks can't reach the API

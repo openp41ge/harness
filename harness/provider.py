@@ -1,16 +1,22 @@
-"""The provider layer, as OpenClaw's: agents name a model as `provider/model`, and each provider
-is an adapter for one API. Only OpenAI-compatible chat completions (vLLM) is built so far, so a
-hosted provider can be added later by config and one more adapter, without touching agents.
+"""The model servers: the deployment's model, which every agent uses, and the reviewer's, each
+named by the manager's settings (the user's choice, 2026-12-24: one model and one reviewer, and
+no agent names either). Only OpenAI-compatible chat completions (vLLM) is built so far.
 """
 
 from __future__ import annotations
 
 import os
+from dataclasses import dataclass
 from typing import Any
 
 import httpx
 
-from .config import ConfigError, Provider
+
+@dataclass(frozen=True)
+class Provider:
+    name: str
+    base_url: str
+    api_key_env: str | None = None
 
 
 class ProviderError(RuntimeError):
@@ -56,14 +62,3 @@ class OpenAICompatible:
         response = await self.client.get(f"{self.provider.base_url}/models", headers=self._headers(), timeout=10)
         response.raise_for_status()
         return [model["id"] for model in response.json().get("data", [])]
-
-
-class Providers:
-    def __init__(self, providers: dict[str, Provider], client: httpx.AsyncClient):
-        self.adapters = {name: OpenAICompatible(provider, client) for name, provider in providers.items()}
-
-    def resolve(self, model_ref: str) -> tuple[OpenAICompatible, str]:
-        provider, _, model = model_ref.partition("/")
-        if provider not in self.adapters or not model:
-            raise ConfigError(f"There's no provider for {model_ref!r}.")
-        return self.adapters[provider], model

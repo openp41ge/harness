@@ -11,7 +11,6 @@ import asyncio
 import hmac
 import logging
 import os
-import subprocess
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -21,8 +20,8 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from . import config as configuration
-from .config import ConfigError, Keep, agent_yaml, parse_agent
-from .provider import OpenAICompatible, Providers
+from .config import ConfigError
+from .provider import OpenAICompatible, Provider
 from .records import Records
 from .reviewer import Reviewer
 from .runs import RunEngine, RunError
@@ -39,27 +38,19 @@ class Settings:
         self.host_run_dir = env.get("HARNESS_HOST_RUN", "")
         self.host_secrets_dir = env.get("HARNESS_HOST_SECRETS", "")
         self.image = env.get("HARNESS_IMAGE", "harness:dev")
-        # The harness assumes no model (the user's rule, 2026-12-24): the deployment names its
-        # reviewer, and the manager won't start without one.
+        # The harness assumes no model (the user's rule, 2026-12-24): the deployment names the one
+        # model every agent runs on and its reviewer, and the manager won't start without them.
+        self.model_url = env.get("HARNESS_MODEL_URL", "")
+        self.model = env.get("HARNESS_MODEL", "")
         self.reviewer_url = env.get("HARNESS_REVIEWER_URL", "")
         self.reviewer_model = env.get("HARNESS_REVIEWER_MODEL", "")
-        missing = [name for name, value in (("HARNESS_REVIEWER_URL", self.reviewer_url), ("HARNESS_REVIEWER_MODEL", self.reviewer_model)) if not value]
+        names = ("HARNESS_MODEL_URL", "HARNESS_MODEL", "HARNESS_REVIEWER_URL", "HARNESS_REVIEWER_MODEL")
+        missing = [name for name in names if not env.get(name)]
         if missing:
-            raise SystemExit(f"Set {' and '.join(missing)}: the reviewer's server and model, which the deployment chooses.")
+            raise SystemExit(f"Set {' and '.join(missing)}: the agents' model and the reviewer's, and their servers, which the deployment chooses.")
         self.token = env.get("HARNESS_MANAGER_TOKEN", "")
         self.max_concurrent = int(env.get("HARNESS_MAX_CONCURRENT", "4"))
         self.hold_seconds = int(env.get("HARNESS_HOLD_SECONDS", "3600"))
-
-
-class AgentBody(BaseModel):
-    name: str = Field(max_length=80)
-    model: str
-    instructions: str = Field(max_length=20_000)
-    tools: list[str] = []
-    policies: list[str] = []
-    schedule: dict[str, str] | None = None
-    max_steps: int = 12
-    idle_seconds: int = 300
 
 
 class MessageBody(BaseModel):
@@ -69,14 +60,6 @@ class MessageBody(BaseModel):
 class DecisionBody(BaseModel):
     approve: bool
     by: str = Field(default="panel", max_length=80)
-
-
-def commit(config_dir: Path, path: Path, message: str) -> None:
-    """Every change to an agent's powers is committed, so it has a history."""
-    env = {**os.environ, "GIT_AUTHOR_NAME": "harness panel", "GIT_AUTHOR_EMAIL": "panel@harness.local",
-           "GIT_COMMITTER_NAME": "harness panel", "GIT_COMMITTER_EMAIL": "panel@harness.local"}
-    subprocess.run(["git", "-C", str(config_dir), "add", str(path.relative_to(config_dir))], check=True, env=env, capture_output=True)
-    subprocess.run(["git", "-C", str(config_dir), "commit", "-q", "-m", message], check=True, env=env, capture_output=True)
 
 
 def create_app(settings: Settings, engine: RunEngine | None = None, client: httpx.AsyncClient | None = None) -> FastAPI:
@@ -94,10 +77,11 @@ def create_app(settings: Settings, engine: RunEngine | None = None, client: http
             http = httpx.AsyncClient()
             state["client"] = http
             records.mark_interrupted()
-            reviewer_adapter = OpenAICompatible(configuration.Provider("reviewer", "openai-completions", settings.reviewer_url.rstrip("/")), http)
+            model = OpenAICompatible(Provider("model", settings.model_url.rstrip("/")), http)
+            reviewer_adapter = OpenAICompatible(Provider("reviewer", settings.reviewer_url.rstrip("/")), http)
             state["engine"] = RunEngine(
-                load, records, lambda cfg: Providers(cfg.providers, http), Reviewer(reviewer_adapter, settings.reviewer_model),
-                Launcher(settings.image, settings.host_run_dir, settings.host_secrets_dir), MCPTools(), settings.run_dir,
+                load, records, model, settings.model, Reviewer(reviewer_adapter, settings.reviewer_model),
+                Launcher(settings.image, settings.host_run_dir, settings.host_secrets_dir, settings.model), MCPTools(), settings.run_dir,
                 max_concurrent=settings.max_concurrent, hold_seconds=settings.hold_seconds,
             )
             scheduler = asyncio.create_task(state["engine"].scheduler())
@@ -118,25 +102,37 @@ def create_app(settings: Settings, engine: RunEngine | None = None, client: http
     def problem(error: Exception) -> HTTPException:
         return HTTPException(400, str(error))
 
+    def text(*parts: str) -> str:
+        """A config file as it was submitted, for the panel to show."""
+        path = settings.config_dir.joinpath(*parts)
+        return path.read_text() if path.is_file() else ""
+
+    # The config is shown, never changed, here: it comes only from a submission (harness/submit.py).
     @app.get("/api/overview", dependencies=[Depends(authorised)])
     def overview() -> dict[str, Any]:
         config = load()
         return {
-            "models": [f"{name}/" for name in config.providers],
+            "model": settings.model,
+            "reviewer_model": settings.reviewer_model,
             "policies": [
                 {"id": p.id, "version": p.version, "severity": p.severity, "applies_to": p.applies_to, "base": p.base, "text": p.text}
                 for p in config.policies.values()
             ],
             "sets": [
                 {
-                    "name": s.name, "description": s.description, "timezone": s.timezone,
-                    "tool_servers": [{"name": t.name, "image": t.image, "tools": t.tools} for t in s.tool_servers.values()],
+                    "name": s.name, "description": s.description, "timezone": s.timezone, "yaml": text("sets", s.name, "set.yaml"),
+                    "tool_servers": [
+                        {"name": t.name, "image": t.image, "tools": t.tools, "egress": t.egress, "credentials": t.credentials,
+                         "yaml": text("sets", s.name, "tools", f"{t.name}.yaml")}
+                        for t in s.tool_servers.values()
+                    ],
                     "agents": [
                         {
-                            "id": a.id, "name": a.name, "model": a.model, "instructions": a.instructions, "tools": a.tools,
+                            "id": a.id, "name": a.name, "instructions": a.instructions, "tools": a.tools,
                             "policies": a.policies, "max_steps": a.max_steps, "idle_seconds": a.idle_seconds,
                             "keep": a.keep.as_dict(), "latest_only": a.latest_only,
                             "schedule": {"cron": a.schedule.cron, "message": a.schedule.message} if a.schedule else None,
+                            "yaml": text("sets", s.name, "agents", f"{a.id}.yaml"),
                         }
                         for a in s.agents.values()
                     ],
@@ -144,43 +140,6 @@ def create_app(settings: Settings, engine: RunEngine | None = None, client: http
                 for s in config.sets.values()
             ],
         }
-
-    @app.get("/api/models", dependencies=[Depends(authorised)])
-    async def models() -> dict[str, Any]:
-        config = load()
-        providers = Providers(config.providers, state["client"])
-        found: list[str] = []
-        for name, adapter in providers.adapters.items():
-            try:
-                found += [f"{name}/{model}" for model in await adapter.models()]
-            except Exception:
-                continue
-        return {"models": found}
-
-    @app.put("/api/sets/{set_name}/agents/{agent_id}", dependencies=[Depends(authorised)])
-    def save_agent(set_name: str, agent_id: str, body: AgentBody) -> dict[str, Any]:
-        config = load()
-        if set_name not in config.sets:
-            raise HTTPException(404, "There's no such credential set.")
-        try:
-            data = body.model_dump()
-            # The panel doesn't edit what an agent's record keeps, so a save carries it over.
-            existing = config.sets[set_name].agents.get(agent_id)
-            if existing:
-                if existing.keep != Keep():
-                    data["keep"] = existing.keep.as_dict()
-                if existing.latest_only:
-                    data["latest_only"] = list(existing.latest_only)
-            agent = parse_agent(config.providers, config.policies, config.sets[set_name], agent_id, data)
-        except ConfigError as error:
-            raise problem(error) from None
-        folder = settings.config_dir / "sets" / set_name / "agents"
-        folder.mkdir(exist_ok=True)
-        path = folder / f"{agent_id}.yaml"
-        existed = path.exists()
-        path.write_text(agent_yaml(agent))
-        commit(settings.config_dir, path, f"{'Change' if existed else 'Create'} agent {agent_id} in {set_name}")
-        return {"saved": agent_id}
 
     @app.post("/api/sets/{set_name}/agents/{agent_id}/runs", dependencies=[Depends(authorised)])
     async def start_run(set_name: str, agent_id: str, body: MessageBody) -> dict[str, Any]:
@@ -225,14 +184,11 @@ def create_app(settings: Settings, engine: RunEngine | None = None, client: http
 
     @app.get("/api/health", dependencies=[Depends(authorised)])
     async def health() -> dict[str, Any]:
-        config = load()
         result: dict[str, Any] = {"live_runs": len(run_engine().live), "held": len(run_engine().holds)}
-        providers = Providers(config.providers, state["client"])
-        for name, adapter in providers.adapters.items():
-            try:
-                result[f"provider:{name}"] = await adapter.models()
-            except Exception as error:
-                result[f"provider:{name}"] = f"unreachable ({error.__class__.__name__})"
+        try:
+            result["model"] = await run_engine().model.models()
+        except Exception as error:
+            result["model"] = f"unreachable ({error.__class__.__name__})"
         try:
             result["reviewer"] = await run_engine().reviewer.adapter.models()
         except Exception as error:

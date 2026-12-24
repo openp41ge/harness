@@ -6,3 +6,15 @@
 @plugin "daisyui" {
   themes: light --default, dark --prefersdark;
 }
+
+/* A panel slides in from the right when it opens, and slides along when one opens over it. */
+@keyframes harness-slide-in {
+  from { transform: translateX(100%); }
+}
+.harness-level {
+  animation: harness-slide-in 180ms ease-out;
+  transition: transform 180ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .harness-level { animation: none; transition: none; }
+}

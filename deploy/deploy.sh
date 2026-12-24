@@ -1,23 +1,18 @@
 #!/bin/sh
-# Deploys the harness to its host: copies the code, builds the image, runs the tests in it, and
-# starts the manager and panel. Safe to run again. Usage: deploy/deploy.sh <settings file>, the
+# Deploys the harness to its host: copies the code, builds the image, runs the tests in it, starts
+# the manager and panel, and submits the deployment's config (deploy/submit.sh). Safe to run again. Usage: deploy/deploy.sh <settings file>, the
 # install's settings (deploy/settings.example.env says what they are).
 set -eu
 settings=$(cd "$(dirname "${1:?usage: deploy/deploy.sh <settings file>}")" && pwd)/$(basename "$1")
 . "$settings"
-: "${HARNESS_SSH_HOST:?}" "${HARNESS_HOME:?}" "${HARNESS_REVIEWER_CONTAINER:?}" "${HARNESS_REVIEWER_URL:?}" "${HARNESS_REVIEWER_MODEL:?}"
+: "${HARNESS_SSH_HOST:?}" "${HARNESS_HOME:?}" "${HARNESS_MODEL_URL:?}" "${HARNESS_MODEL:?}"
+: "${HARNESS_REVIEWER_CONTAINER:?}" "${HARNESS_REVIEWER_URL:?}" "${HARNESS_REVIEWER_MODEL:?}"
 HOST=$HARNESS_SSH_HOST
 cd "$(dirname "$0")/.."
 
-ssh "$HOST" "mkdir -p '$HARNESS_HOME/app' '$HARNESS_HOME/seed'"
+ssh "$HOST" "mkdir -p '$HARNESS_HOME/app'"
 rsync -a --delete --exclude .git --exclude __pycache__ --exclude .pytest_cache --exclude node_modules --exclude dist ./ "$HOST:$HARNESS_HOME/app/"
 rsync -a "$settings" "$HOST:$HARNESS_HOME/settings.env"
-if [ -n "${HARNESS_CONFIG_SEED:-}" ]; then
-  seed=$(cd "$(dirname "$settings")/$HARNESS_CONFIG_SEED" && pwd)
-  rsync -a --delete "$seed/" "$HOST:$HARNESS_HOME/seed/"
-else
-  rsync -a --delete examples/config/ "$HOST:$HARNESS_HOME/seed/"
-fi
 
 ssh "$HOST" "HARNESS_HOME='$HARNESS_HOME' REVIEWER='$HARNESS_REVIEWER_CONTAINER' sh -s" <<'REMOTE'
 set -eu
@@ -29,11 +24,7 @@ if [ ! -f manager.env ]; then
   umask 077
   echo "HARNESS_MANAGER_TOKEN=$(head -c 32 /dev/urandom | base64 | tr -d "/+=")" > manager.env
 fi
-# The seed's new files join the config; what's there (the panel's edits among it) is never replaced.
 [ -d config/.git ] || git -C config init -q -b main
-rsync -a --ignore-existing seed/ config/
-git -C config add -A
-git -C config diff --cached --quiet || git -C config -c user.name="harness deploy" -c user.email=deploy@harness.local commit -q -m "Add what's new in the deployment's config"
 cd app
 docker build -q -t harness:dev . >/dev/null
 docker run --rm --network none harness:dev python -m pytest -q -p no:cacheprovider
@@ -43,3 +34,6 @@ docker network inspect harness-review -f "{{range .Containers}}{{.Name}} {{end}}
   || docker network connect harness-review "$REVIEWER"
 docker compose --env-file ../settings.env -f deploy/compose.yaml up -d --force-recreate
 REMOTE
+
+# Without --remove: a deploy never takes an agent away unseen (deploy/submit.sh says how).
+deploy/submit.sh "$settings"

@@ -26,7 +26,7 @@ from zoneinfo import ZoneInfo
 
 from .config import Agent, Config, CredentialSet, Policy, ToolServer
 from .launcher import TOOL_PORT, tool_host
-from .provider import Providers
+from .provider import OpenAICompatible
 from .records import Records, new_id, now
 from .reviewer import Action, Reviewer, Verdict, decide
 
@@ -96,7 +96,8 @@ class RunEngine:
         self,
         load_config: Callable[[], Config],
         records: Records,
-        providers: Callable[[Config], Providers],
+        model: OpenAICompatible,
+        model_name: str,
         reviewer: Reviewer,
         launcher: Any,
         tools: Any,
@@ -108,7 +109,9 @@ class RunEngine:
     ):
         self.load_config = load_config
         self.records = records
-        self.providers = providers
+        # The one model every agent runs on, the manager's setting.
+        self.model = model
+        self.model_name = model_name
         self.reviewer = reviewer
         self.launcher = launcher
         self.tools = tools
@@ -128,9 +131,8 @@ class RunEngine:
             raise RunError("Give the agent a message.")
         config = self.load_config()
         agent = config.agent(set_name, agent_id)
-        adapter, model = self.providers(config).resolve(agent.model)
         meta = self.records.new_run(set_name, agent_id, trigger, message)
-        live = LiveRun(meta, agent, config.sets[set_name], config.policies_for(agent), adapter, model)
+        live = LiveRun(meta, agent, config.sets[set_name], config.policies_for(agent), self.model, self.model_name)
         live.inbox.put_nowait(message)
         self.live[meta["id"]] = live
         task = asyncio.create_task(self._lifecycle(live))
@@ -203,7 +205,7 @@ class RunEngine:
                 await self._prepare_tools(live)
                 live.messages.append({"role": "system", "content": self._system_prompt(live)})
                 self._event(live, {
-                    "type": "started", "trigger": live.meta["trigger"], "model": live.agent.model,
+                    "type": "started", "trigger": live.meta["trigger"], "model": live.model,
                     "tools": [schema["function"]["name"] for schema in live.tools],
                     "policies": [f"{p.id}@{p.version}" for p in live.policies],
                     "system": live.messages[0]["content"],

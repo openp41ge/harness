@@ -1,24 +1,36 @@
 // Every run, and one run's record: messages, thinking, tool calls with each policy's verdict, holds.
+// A run opens in a panel over the list (#runs/<set>/<run>), as everywhere in the panel.
 import { html } from "lit";
 import { Page, alertBox, api } from "./base.js";
 import { badge, block, fold, heading, muted, table, verdictTable, when } from "./parts.js";
 
 class Runs extends Page {
+  static properties = { path: {} };
+
+  constructor() {
+    super();
+    this.path = [];
+  }
+
   load() { return api("/api/runs"); }
   refreshEvery() { return 5000; }
 
   view({ runs }) {
+    const [setName, runId] = this.path;
+    const open = setName && runId ? [{ hash: `runs/${setName}/${runId}`, title: "Run",
+      body: html`<harness-run .set=${setName} .run=${runId} .inPanel=${true}></harness-run>` }] : [];
     return html`
       ${heading("Runs")}
       ${runs.length ? table(["Started", "Agent", "Trigger", "Status", "Actions", "Message"], runs.map((run) => html`
-        <tr class="hover:bg-base-200 cursor-pointer" @click=${() => { location.hash = `run/${run.set}/${run.id}`; }}>
+        <tr class="hover:bg-base-200 cursor-pointer ${run.id === runId ? "bg-base-200" : ""}" @click=${() => { location.hash = `runs/${run.set}/${run.id}`; }}>
           <td class="whitespace-nowrap">${when(run.started)}</td>
           <td>${run.set} / ${run.agent}</td>
           <td>${run.trigger}</td>
           <td>${badge(run.status)}</td>
           <td class="text-xs whitespace-nowrap">${run.counts.tool_calls} tools, ${run.counts.held} held, ${run.counts.flagged} flagged</td>
           <td class="text-xs text-base-content/60 max-w-md truncate">${run.first_message}</td>
-        </tr>`)) : muted("No runs yet. Agents run on their schedules.")}`;
+        </tr>`)) : muted("No runs yet. Agents run on their schedules.")}
+      <harness-stack base="runs" .levels=${open}></harness-stack>`;
   }
 }
 customElements.define("harness-runs", Runs);
@@ -86,10 +98,11 @@ function eventView(event, setName, pending) {
 }
 
 class Run extends Page {
-  static properties = { set: {}, run: {}, sendError: { state: true } };
+  static properties = { set: {}, run: {}, inPanel: {}, sendError: { state: true } };
 
   constructor() {
     super();
+    this.inPanel = false;
     this.sendError = "";
   }
 
@@ -119,8 +132,9 @@ class Run extends Page {
   view({ run, events, live, pending }) {
     const c = run.counts;
     return html`
-      <p class="mb-2"><a class="link link-hover text-sm" href="#runs">← Runs</a></p>
-      ${heading(`${run.set} / ${run.agent}`, badge(run.status))}
+      ${this.inPanel
+        ? html`<div class="flex flex-wrap items-center gap-3 mb-2"><span class="font-semibold">${run.set} / ${run.agent}</span>${badge(run.status)}</div>`
+        : heading(`${run.set} / ${run.agent}`, badge(run.status))}
       ${muted(`Started ${when(run.started)} by ${run.trigger}. ${c.model_calls} model calls, ${c.tool_calls} tool calls, ${c.held} held, `
         + `${c.flagged} flagged, ${c.refused} refused. ${c.prompt_tokens} tokens in, ${c.completion_tokens} out.`)}
       ${alertBox(run.error)}

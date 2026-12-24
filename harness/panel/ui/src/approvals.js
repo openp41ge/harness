@@ -3,11 +3,22 @@ import { html } from "lit";
 import { Page, api } from "./base.js";
 import { badge, block, heading, muted, table, verdictTable, when } from "./parts.js";
 
+// A held action's run opens in a panel over the list (#approvals/<set>/<run>).
 class Approvals extends Page {
+  static properties = { path: {} };
+
+  constructor() {
+    super();
+    this.path = [];
+  }
+
   load() { return api("/api/approvals"); }
   refreshEvery() { return 10000; }
 
   view({ pending, recent }) {
+    const [setName, runId] = this.path;
+    const open = setName && runId ? [{ hash: `approvals/${setName}/${runId}`, title: "Run",
+      body: html`<harness-run .set=${setName} .run=${runId} .inPanel=${true}></harness-run>` }] : [];
     return html`
       ${heading("Approvals")}
       ${pending.length ? pending.map((a) => html`
@@ -16,7 +27,7 @@ class Approvals extends Page {
             <h2 class="card-title">${a.set} / ${a.agent}</h2>
             <span class="text-sm text-base-content/60">held ${when(a.created)}, refused if not decided by ${when(a.expires)}</span>
           </div>
-          <a class="link text-sm" href="#run/${a.set}/${a.run}">Open the run</a>
+          <a class="link text-sm" href="#approvals/${a.set}/${a.run}">Open the run</a>
           <div class="text-sm font-semibold mt-2">Task</div>
           ${block(a.task)}
           <div class="text-sm font-semibold">Action: ${a.tool} (${a.kind})</div>
@@ -31,7 +42,8 @@ class Approvals extends Page {
           <td>${a.set} / ${a.agent}</td>
           <td>${a.tool}</td>
           <td>${badge(a.status)}${a.decided_by ? ` ${a.decided_by}` : ""}</td>
-        </tr>`))}`;
+        </tr>`))}
+      <harness-stack base="approvals" .levels=${open}></harness-stack>`;
   }
 }
 customElements.define("harness-approvals", Approvals);

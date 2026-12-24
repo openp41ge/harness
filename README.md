@@ -6,21 +6,28 @@ is the design, `2026-12-23-policies.md` the reviewer.
 
 ## What runs where
 
-It assumes no particular install, and no model (the user's rules, 2026-12-24): the deployment
-names the reviewer's model in its settings, and each agent's model in its config. A deployment
-needs:
+It assumes no particular install, and no model (the user's rules, 2026-12-24). The deployment's
+settings name one model, which every agent runs on (no agent names one, so swapping it for a test
+is one setting), and the reviewer's. A deployment needs:
 
 - **a host** (Linux, Docker) for the manager (`harness-manager`), the admin panel
   (`harness-panel`, HTTPS on one local address, port 8443), the reviewer (a model of the
   deployment's choice that judges each action against a policy written in plain language, in a
   container the manager reaches over its review network), and the agents' and tool servers'
   containers, which the manager starts;
-- **one or more model servers** (vLLM, or any OpenAI-compatible server), named in its
-  `providers.yaml`, on the host or elsewhere.
+- **a model server** for the agents' model (vLLM, or any OpenAI-compatible server), on the host
+  or elsewhere, which the manager reaches at `HARNESS_MODEL_URL`.
 
 A deployment's own settings, config and records are kept in a repo of its own, never here: its
-settings file (`deploy/settings.example.env` says what goes in it), its config (providers, credential
-sets, agents), its businesses' tool servers and cloud accounts.
+settings file (`deploy/settings.example.env` says what goes in it), its config (credential sets, their
+tool servers and agents, as YAML), its businesses' tool servers and cloud accounts.
+
+The config is kept only in the deployment's repo (the user's choice, 2026-12-24) and submitted to
+the harness, which checks all of it and replaces its own config only if it's all right
+(`deploy/submit.sh <settings file>`, which each deploy runs too). A submission never removes a set,
+a tool server or an agent unless `--remove` is given, and says which first; `--check` only says what
+would change. If the harness loses its data, submitting again puts every agent back. The panel
+shows the config, YAML and all, and never changes it.
 
 ## The code
 
@@ -33,8 +40,9 @@ sets, agents), its businesses' tool servers and cloud accounts.
 - `harness/launcher.py`: the fixed container templates. Configs never choose mounts, networks or
   privileges; a tool server's config can only say `egress: true`, which gives it a way out to the
   internet on a network of its own. Agents never have one.
-- `harness/config.py`: providers, policies, credential sets, tool servers and agents.
-- `harness/provider.py`: the provider layer (`provider/model`, OpenAI-compatible so far).
+- `harness/config.py`: policies, credential sets, tool servers and agents.
+- `harness/submit.py`: a submission of the config from the deployment's repo.
+- `harness/provider.py`: the model servers' API (OpenAI-compatible so far).
 - `harness/tools.py`: the MCP client for tool servers. `harness/toolservers/demo.py`: a demo one.
   A business's own tool servers are images of their own, kept with that business. Tool servers
   fetch and record only; they never call a model (the user's rule, 2026-12-24).
@@ -46,7 +54,8 @@ sets, agents), its businesses' tool servers and cloud accounts.
   page loads nothing from anywhere but the panel (the user's rule, 2026-12-23: no CDN, no downloads);
   packages are pinned in `package-lock.json` and installed with their scripts off. To look at it
   outside Docker: `npm ci --ignore-scripts && npm run build` there, then copy `dist/` to
-  `harness/panel/static/`.
+  `harness/panel/static/`. Agents, runs and what's about them open in panels from the right,
+  each over the one it was opened from (`stack.js`, the user's design, 2026-12-24).
 - `terraform/`: a module for a tool server's Google Cloud account with only the narrow grants it
   needs (`terraform/README.md`). Each credential set's own root is kept with its deployment.
 - `policies/`: the policies, one file each, with examples both ways.
@@ -56,8 +65,7 @@ sets, agents), its businesses' tool servers and cloud accounts.
 
 ```
 $HARNESS_HOME/app       this repo, copied by deploy/deploy.sh
-$HARNESS_HOME/config    providers.yaml and sets/: a git repo of its own; the panel commits each agent saved;
-                        each deploy adds the deployment's new config files, never replacing one
+$HARNESS_HOME/config    sets/: a git repo of its own, written only by a submission, each one committed
 $HARNESS_HOME/data      runs, approvals (per credential set)
 $HARNESS_HOME/run       one folder per live run, holding its socket
 $HARNESS_HOME/secrets   <set>/<credential>, mounted read-only into that set's tool servers only

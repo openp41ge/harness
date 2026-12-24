@@ -30,14 +30,6 @@ class FakeAdapter:
                 "finish_reason": "stop", "usage": {"prompt_tokens": 10, "completion_tokens": 5}}
 
 
-class FakeProviders:
-    def __init__(self, adapter):
-        self.adapter = adapter
-
-    def resolve(self, ref):
-        return self.adapter, "example-model"
-
-
 class FakeReviewer:
     """Flags (high) any action whose description contains `bad`."""
 
@@ -99,7 +91,7 @@ def setup():
 def engine_for(folder, adapter, hold_seconds=5):
     tools = FakeTools()
     engine = RunEngine(
-        lambda: config.load(folder / "config", ROOT / "policies"), Records(folder / "data"), lambda cfg: FakeProviders(adapter),
+        lambda: config.load(folder / "config", ROOT / "policies"), Records(folder / "data"), adapter, "example-model",
         FakeReviewer(), FakeLauncher(folder / "run"), tools, folder / "run", hold_seconds=hold_seconds, connect_seconds=5,
     )
     return engine, tools

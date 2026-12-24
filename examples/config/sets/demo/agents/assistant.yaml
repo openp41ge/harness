@@ -1,6 +1,4 @@
 name: Demo assistant
-# provider/model: a model your provider serves (the harness assumes none). The panel lists them.
-model: local/example-model
 instructions: |
   You help the administrator try out the harness. Use your tools when they help, and keep
   replies short.

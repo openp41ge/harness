@@ -52,13 +52,14 @@ def egress_network(server: ToolServer) -> str:
 EGRESS_OPTIONS = {"com.docker.network.bridge.enable_icc": "false"}
 
 
-def tool_fingerprint(server: ToolServer, image_id: str) -> str:
-    data = {"image": image_id, "command": server.command, "credentials": server.credentials, "env": server.env, "egress": server.egress, "template": TOOL_TEMPLATE}
+def tool_fingerprint(server: ToolServer, image_id: str, model: str = "") -> str:
+    # The model is in it, so a tool server that records which model a run used restarts when it changes.
+    data = {"image": image_id, "model": model, "command": server.command, "credentials": server.credentials, "env": server.env, "egress": server.egress, "template": TOOL_TEMPLATE}
     return hashlib.sha256(json.dumps(data, sort_keys=True, default=list).encode()).hexdigest()[:16]
 
 
 class Launcher:
-    def __init__(self, image: str, host_run_dir: str, host_secrets_dir: str, manager_container: str = "harness-manager"):
+    def __init__(self, image: str, host_run_dir: str, host_secrets_dir: str, model: str = "", manager_container: str = "harness-manager"):
         import docker  # only the manager has Docker
 
         self.docker = docker
@@ -67,6 +68,7 @@ class Launcher:
         self.host_run_dir = host_run_dir.rstrip("/")
         self.host_secrets_dir = host_secrets_dir.rstrip("/")
         self.manager_container = manager_container
+        self.model = model
 
     def start_agent(self, run_id: str, set_name: str, agent_id: str) -> str:
         mount = self.docker.types.Mount(AGENT_MOUNT, f"{self.host_run_dir}/{run_id}", type="bind", read_only=False)
@@ -105,7 +107,7 @@ class Launcher:
         network = self._network(server.set)
         name = tool_host(server)
         image = self.client.images.get(server.image)
-        fingerprint = tool_fingerprint(server, image.id)
+        fingerprint = tool_fingerprint(server, image.id, self.model)
         try:
             existing = self.client.containers.get(name)
             if existing.labels.get(f"{LABEL}.fingerprint") == fingerprint and existing.status == "running":
@@ -125,7 +127,7 @@ class Launcher:
             hostname=name,
             network=network.name,
             mounts=mounts,
-            environment={**server.env, "HARNESS_SET": server.set, "HARNESS_TOOL_PORT": str(TOOL_PORT)},
+            environment={**server.env, "HARNESS_SET": server.set, "HARNESS_MODEL": self.model, "HARNESS_TOOL_PORT": str(TOOL_PORT)},
             labels={LABEL: "tool", f"{LABEL}.set": server.set, f"{LABEL}.fingerprint": fingerprint},
             **TOOL_TEMPLATE,
         )

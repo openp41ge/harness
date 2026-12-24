@@ -1,14 +1,17 @@
-"""Reading the harness's configuration: providers, policies, credential sets, their tool servers
-and their agents.
+"""Reading the harness's configuration: policies, credential sets, their tool servers and their
+agents.
 
-The config folder, on the harness's host a local git repo of its own:
+The config folder, on the harness's host a local git repo of its own, written only by a
+submission from the deployment's own repo (harness/submit.py):
 
-    providers.yaml
     sets/<set>/set.yaml
     sets/<set>/tools/<server>.yaml
     sets/<set>/agents/<agent>.yaml
 
 Policies ship with the code, in `policies/`.
+
+No agent names a model (the user's choice, 2026-12-24): the deployment runs one, the manager's
+setting, and every agent uses it, so swapping it for a test is one setting.
 
 A credential set is the boundary for everything (the user's model, 2026-12-23): an agent belongs
 to exactly one set and can only name that set's tool servers, by plain name, so it has no way to
@@ -48,14 +51,6 @@ def _strings(value: Any, what: str) -> tuple[str, ...]:
     if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
         raise ConfigError(f"{what} must be a list of names.")
     return tuple(value)
-
-
-@dataclass(frozen=True)
-class Provider:
-    name: str
-    api: str
-    base_url: str
-    api_key_env: str | None = None
 
 
 @dataclass(frozen=True)
@@ -116,7 +111,6 @@ class Agent:
     id: str
     name: str
     instructions: str
-    model: str
     tools: tuple[str, ...]
     policies: tuple[str, ...]  # the extras; base policies always apply
     schedule: Schedule | None
@@ -141,7 +135,6 @@ class CredentialSet:
 
 @dataclass(frozen=True)
 class Config:
-    providers: dict[str, Provider]
     policies: dict[str, Policy]
     sets: dict[str, CredentialSet]
 
@@ -202,31 +195,6 @@ def load_policies(folder: Path) -> dict[str, Policy]:
     return policies
 
 
-# MARK: Providers
-
-
-def parse_providers(data: Any) -> dict[str, Provider]:
-    providers: dict[str, Provider] = {}
-    entries = (data or {}).get("providers") if isinstance(data, dict) else None
-    if not isinstance(entries, dict) or not entries:
-        raise ConfigError("providers.yaml must list at least one provider under providers:.")
-    for name, entry in entries.items():
-        _name(name, "A provider's name")
-        if not isinstance(entry, dict):
-            raise ConfigError(f"Provider {name} must be a mapping.")
-        api, base_url = entry.get("api"), entry.get("baseUrl")
-        if api != "openai-completions":
-            # Like OpenClaw's `api`; Anthropic's Messages API is the next adapter to add.
-            raise ConfigError(f"Provider {name}: only api: openai-completions is built so far.")
-        if not isinstance(base_url, str) or not re.match(r"^https?://", base_url):
-            raise ConfigError(f"Provider {name}: baseUrl must be an http(s) address.")
-        key_env = entry.get("apiKeyEnv")
-        if key_env is not None and not (isinstance(key_env, str) and re.match(r"^[A-Z][A-Z0-9_]*$", key_env)):
-            raise ConfigError(f"Provider {name}: apiKeyEnv must name an environment variable.")
-        providers[name] = Provider(name, api, base_url.rstrip("/"), key_env)
-    return providers
-
-
 # MARK: Sets, tool servers and agents
 
 
@@ -258,7 +226,7 @@ def parse_tool_server(set_: CredentialSet, name: str, data: Any) -> ToolServer:
     return ToolServer(set_.name, name, image, _strings(data.get("command"), f"Tool server {name}: command"), dict(tools), credentials, dict(env), egress)
 
 
-def parse_agent(config_providers: dict[str, Provider], policies: dict[str, Policy], set_: CredentialSet, agent_id: str, data: Any) -> Agent:
+def parse_agent(policies: dict[str, Policy], set_: CredentialSet, agent_id: str, data: Any) -> Agent:
     _name(agent_id, "An agent's id")
     if not isinstance(data, dict):
         raise ConfigError(f"Agent {agent_id} must be a mapping.")
@@ -268,11 +236,8 @@ def parse_agent(config_providers: dict[str, Provider], policies: dict[str, Polic
         raise ConfigError(f"Agent {agent_id}: name must be up to 80 characters.")
     if not isinstance(instructions, str) or not instructions.strip():
         raise ConfigError(f"Agent {agent_id}: give it instructions.")
-    model = data.get("model")
-    if not isinstance(model, str) or "/" not in model:
-        raise ConfigError(f"Agent {agent_id}: model must be provider/model.")
-    if model.split("/", 1)[0] not in config_providers:
-        raise ConfigError(f"Agent {agent_id}: there's no provider {model.split('/', 1)[0]!r}.")
+    if "model" in data:
+        raise ConfigError(f"Agent {agent_id}: leave out model: every agent uses the model the manager is set to run.")
     tools = _strings(data.get("tools"), f"Agent {agent_id}: tools")
     for tool_server in tools:
         # Only this set's tool servers, by plain name: there's no way to write another set's.
@@ -304,7 +269,7 @@ def parse_agent(config_providers: dict[str, Provider], policies: dict[str, Polic
         raise ConfigError(f"Agent {agent_id}: max_steps must be 1 to 200.")
     if not isinstance(idle_seconds, int) or not 0 <= idle_seconds <= 3600:
         raise ConfigError(f"Agent {agent_id}: idle_seconds must be 0 to 3600.")
-    return Agent(set_.name, agent_id, name, instructions, model, tools, extra, schedule, max_steps, idle_seconds, keep, latest_only)
+    return Agent(set_.name, agent_id, name, instructions, tools, extra, schedule, max_steps, idle_seconds, keep, latest_only)
 
 
 def _tool_ref(set_: CredentialSet, agent_id: str, tool_servers: tuple[str, ...], ref: str, what: str) -> None:
@@ -340,7 +305,7 @@ def _yaml(path: Path) -> Any:
         raise ConfigError(f"{path.name} isn't valid YAML: {error}") from None
 
 
-def load_set(folder: Path, providers: dict[str, Provider], policies: dict[str, Policy]) -> CredentialSet:
+def load_set(folder: Path, policies: dict[str, Policy]) -> CredentialSet:
     name = _name(folder.name, "A credential set's folder")
     data = _yaml(folder / "set.yaml") or {}
     if not isinstance(data, dict):
@@ -355,35 +320,14 @@ def load_set(folder: Path, providers: dict[str, Provider], policies: dict[str, P
     for path in sorted((folder / "tools").glob("*.yaml")):
         set_.tool_servers[path.stem] = parse_tool_server(set_, path.stem, _yaml(path))
     for path in sorted((folder / "agents").glob("*.yaml")):
-        set_.agents[path.stem] = parse_agent(providers, policies, set_, path.stem, _yaml(path))
+        set_.agents[path.stem] = parse_agent(policies, set_, path.stem, _yaml(path))
     return set_
 
 
 def load(config_dir: Path, policies_dir: Path) -> Config:
     policies = load_policies(policies_dir)
-    providers = parse_providers(_yaml(config_dir / "providers.yaml"))
     sets = {}
     for folder in sorted((config_dir / "sets").iterdir()) if (config_dir / "sets").is_dir() else []:
         if folder.is_dir():
-            sets[folder.name] = load_set(folder, providers, policies)
-    return Config(providers, policies, sets)
-
-
-def agent_yaml(agent: Agent) -> str:
-    """An agent as its config file, as the panel saves it."""
-    data: dict[str, Any] = {
-        "name": agent.name,
-        "model": agent.model,
-        "instructions": agent.instructions,
-        "tools": list(agent.tools),
-        "policies": list(agent.policies),
-        "max_steps": agent.max_steps,
-        "idle_seconds": agent.idle_seconds,
-    }
-    if agent.keep != Keep():
-        data["keep"] = agent.keep.as_dict()
-    if agent.latest_only:
-        data["latest_only"] = list(agent.latest_only)
-    if agent.schedule:
-        data["schedule"] = {"cron": agent.schedule.cron, "message": agent.schedule.message}
-    return yaml.safe_dump(data, sort_keys=False, allow_unicode=True, width=100)
+            sets[folder.name] = load_set(folder, policies)
+    return Config(policies, sets)

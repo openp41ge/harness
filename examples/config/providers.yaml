@@ -1,6 +1,0 @@
-# Model providers, as OpenClaw's models.providers: agents name a model as provider/model, from
-# whatever each provider serves. The harness assumes no model.
-providers:
-  local:
-    api: openai-completions
-    baseUrl: http://model-server.example.lan:8000/v1   # a vLLM (or other OpenAI-compatible) server

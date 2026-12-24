@@ -61,12 +61,15 @@ async def test_an_unreachable_reviewer_gives_no_answer():
     assert decide(verdicts) == "hold"
 
 
-def test_the_manager_needs_the_deployment_to_name_its_reviewer():
+def test_the_manager_needs_the_deployment_to_name_its_models():
     from harness.manager import Settings
 
-    with pytest.raises(SystemExit, match="HARNESS_REVIEWER_URL and HARNESS_REVIEWER_MODEL"):
+    named = {"HARNESS_MODEL_URL": "http://model:8000/v1", "HARNESS_MODEL": "a-model",
+             "HARNESS_REVIEWER_URL": "http://reviewer:8000/v1", "HARNESS_REVIEWER_MODEL": "a-classifier"}
+    with pytest.raises(SystemExit, match="HARNESS_MODEL_URL and HARNESS_MODEL and HARNESS_REVIEWER_URL"):
         Settings({})
-    with pytest.raises(SystemExit, match="HARNESS_REVIEWER_MODEL"):
-        Settings({"HARNESS_REVIEWER_URL": "http://reviewer:8000/v1"})
-    settings = Settings({"HARNESS_REVIEWER_URL": "http://reviewer:8000/v1", "HARNESS_REVIEWER_MODEL": "a-classifier"})
-    assert settings.reviewer_model == "a-classifier"
+    for name in named:
+        with pytest.raises(SystemExit, match=name):
+            Settings({k: v for k, v in named.items() if k != name})
+    settings = Settings(named)
+    assert settings.model == "a-model" and settings.reviewer_model == "a-classifier"

@@ -2,6 +2,7 @@
 import { html } from "lit";
 import { keyed } from "lit/directives/keyed.js";
 import { Light, alertBox, api } from "./base.js";
+import "./stack.js";
 import "./runs.js";
 import "./approvals.js";
 import "./agents.js";
@@ -9,20 +10,22 @@ import "./policies.js";
 
 const links = [["runs", "Runs"], ["approvals", "Approvals"], ["agents", "Agents"], ["policies", "Policies"]];
 
-// Which header link a view belongs under: a run under Runs, an agent's form under Agents.
-const here = (view) => ({ run: "runs", agent: "agents" })[view] ?? (links.some(([v]) => v === view) ? view : "runs");
+// The first part of the address is the view, under its header link; the rest says which panels
+// are open over it (stack.js), so opening one keeps the page under it as it is.
+const here = (view) => (links.some(([v]) => v === view) ? view : "runs");
 
-const route = () => (location.hash.slice(1) || "runs").split("/");
+function route() {
+  const path = (location.hash.slice(1) || "runs").split("/").map(decodeURIComponent);
+  // The address a run had before runs opened in panels.
+  return path[0] === "run" ? ["runs", ...path.slice(1)] : path;
+}
 
-function viewFor([view, a, b]) {
-  switch (view) {
-    case "run": return html`<harness-run .set=${a} .run=${b}></harness-run>`;
-    case "approvals": return html`<harness-approvals></harness-approvals>`;
-    // One template for both, so opening the drawer keeps the list as it is.
-    case "agents":
-    case "agent": return html`<harness-agents .editing=${view === "agent"} .set=${a} .agent=${b}></harness-agents>`;
+function viewFor([view, ...rest]) {
+  switch (here(view)) {
+    case "approvals": return html`<harness-approvals .path=${rest}></harness-approvals>`;
+    case "agents": return html`<harness-agents .path=${rest}></harness-agents>`;
     case "policies": return html`<harness-policies></harness-policies>`;
-    default: return html`<harness-runs></harness-runs>`;
+    default: return html`<harness-runs .path=${view === "runs" ? rest : []}></harness-runs>`;
   }
 }
 
@@ -104,7 +107,7 @@ class App extends Light {
         </ul>
         <button class="btn btn-ghost btn-sm" type="button" @click=${() => this.signOut()}>Sign out</button>
       </div>
-      <main class="max-w-6xl mx-auto p-6">${keyed(here(this.path[0]) === "agents" ? "agents" : this.path.join("/"), viewFor(this.path))}</main>`;
+      <main class="max-w-6xl mx-auto p-6">${keyed(here(this.path[0]), viewFor(this.path))}</main>`;
   }
 
   signInView() {

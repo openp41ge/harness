@@ -19,8 +19,9 @@ where things run, in its own settings (`deploy/settings.example.env`).
 
 - **The harness's host:** the manager, the agents' containers, the tool servers, and the reviewer
   (a model the deployment names, reachable only from the manager).
-- **One or more model servers** (vLLM, or any OpenAI-compatible server), named in
-  `providers.yaml`: on the same host or others, reachable only by the manager.
+- **One model server** (vLLM, or any OpenAI-compatible server) for the one model every agent runs
+  on, named in the deployment's settings: on the same host or another, reachable only by the
+  manager.
 
 ```
  you ── chat ──▶ manager ──▶ the main model (a model server)
@@ -46,8 +47,9 @@ on the host. Hence:
 
 ## Agents (the user's idea, 2026-12-23)
 
-- **An agent is a config file** (`agents/<id>.yaml`): its name and instructions, its model
-  (`provider/model`, so a hosted model can be named later), its tools, its policies.
+- **An agent is a config file** (`agents/<id>.yaml`): its name and instructions, its tools, its
+  policies. It names no model (the user's choice, 2026-12-24: one model runs, and one reviewer, so
+  the manager gives every agent the deployment's model, and a swap moves them all).
 - **Configs are kept in git** and mounted read-only. An agent can't change its own tools or
   policies, and every change to an agent's powers is reviewed and on record.
 - **Started when needed, like GitLab Runner's autoscaling** (the user's idea, 2026-12-23): on a chat
@@ -163,10 +165,13 @@ Each service account can do one specific job and nothing else. No general permis
 
 ## The admin panel (the user's choice, 2026-12-23)
 
-A web panel on the business's own network, to create agents and to review what they did.
+A web panel on the business's own network, to review what agents did and to see how they're set
+up. Since 2026-12-24 (the user's choice) it doesn't create or change agents: they're YAML in the
+deployment's repo, submitted to the harness, and the panel shows each one's config and YAML in
+panels that open over each other from the right.
 
 - **A container of its own**, not part of the manager. It reads the manager's records, and asks the
-  manager for any change (a new agent, an approval) through a narrow API. No Docker access.
+  manager for any change (an approval, a follow-up) through a narrow API. No Docker access.
 - **On the local network only, signed in with a password for now** (the user's choice,
   2026-12-23). Whoever can make an agent decides what it may reach, so being on the Wi-Fi isn't
   enough.
@@ -209,8 +214,9 @@ calls reviewed per kind, a follow-up in the same container, and a held write ref
 
 Where the build differs from the design above, for now:
 
-- **Agent configs are committed to a git repo on the host** (`$HARNESS_HOME/config`), not to a
-  repo elsewhere, since the host holds no credentials for one.
+- **Agent configs are kept in the deployment's repo and submitted** (`deploy/submit.sh`, the
+  user's choice, 2026-12-24); the host commits each submission to a git repo of its own
+  (`$HARNESS_HOME/config`), since it holds no credentials for the deployment's.
 - **The manager holds the conversation**, not the agent's container, so the record can't be forged
   from inside it. The container only drives the loop; it matters once tools run code.
 - **Replies are flagged, not held**, since they only go to the panel.

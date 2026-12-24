@@ -38,77 +38,62 @@ def write_set(root: Path, name: str, tools: str = "", agents: dict[str, str] | N
         (folder / "agents" / f"{agent_id}.yaml").write_text(text)
 
 
-PROVIDERS = "providers:\n  local:\n    api: openai-completions\n    baseUrl: http://model:8000/v1\n"
 TOOLS = "image: harness:dev\ntools:\n  search: read\ncredentials: [key]\n"
 
 
 def test_an_agent_cant_name_another_sets_tool_server(tmp_path):
-    (tmp_path / "providers.yaml").write_text(PROVIDERS)
     write_set(tmp_path, "one", tools=TOOLS, credentials="[key]")
-    write_set(tmp_path, "two", agents={"nosy": "model: local/m\ninstructions: x\ntools: [logs]\n"})
+    write_set(tmp_path, "two", agents={"nosy": "instructions: x\ntools: [logs]\n"})
     with pytest.raises(ConfigError, match="two has no tool server 'logs'"):
         config.load(tmp_path, POLICIES)
 
 
 def test_a_tool_server_can_only_use_its_own_sets_credentials(tmp_path):
-    (tmp_path / "providers.yaml").write_text(PROVIDERS)
     write_set(tmp_path, "one", tools=TOOLS, credentials="[other]")
     with pytest.raises(ConfigError, match="names credential 'key'"):
         config.load(tmp_path, POLICIES)
 
 
-def test_unknown_providers_kinds_and_policies_are_refused(tmp_path):
-    (tmp_path / "providers.yaml").write_text(PROVIDERS)
-    write_set(tmp_path, "one", agents={"a": "model: hosted/m\ninstructions: x\n"})
-    with pytest.raises(ConfigError, match="no provider 'hosted'"):
+def test_an_agent_names_no_model_and_unknown_kinds_and_policies_are_refused(tmp_path):
+    # Every agent runs on the manager's one model (the user's choice, 2026-12-24).
+    write_set(tmp_path, "one", agents={"a": "model: local/m\ninstructions: x\n"})
+    with pytest.raises(ConfigError, match="leave out model"):
         config.load(tmp_path, POLICIES)
     with pytest.raises(ConfigError, match="no policy"):
-        config.parse_agent(config.parse_providers({"providers": {"local": {"api": "openai-completions", "baseUrl": "http://m"}}}),
-                           config.load_policies(POLICIES), config.CredentialSet("one", "", "UTC", {}, ()), "a",
-                           {"model": "local/m", "instructions": "x", "policies": ["made-up"]})
+        config.parse_agent(config.load_policies(POLICIES), config.CredentialSet("one", "", "UTC", {}, ()), "a",
+                           {"instructions": "x", "policies": ["made-up"]})
     with pytest.raises(ConfigError, match="kind"):
         config.parse_tool_server(config.CredentialSet("one", "", "UTC", {}, ()), "t", {"image": "x", "tools": {"run": "anything"}})
 
 
 def test_names_cant_climb_out_of_their_folder():
     with pytest.raises(ConfigError):
-        config.parse_agent({}, {}, config.CredentialSet("one", "", "UTC", {}, ()), "../two", {})
-
-
-def test_an_agent_saves_and_loads_the_same(tmp_path):
-    loaded = config.load(EXAMPLE, POLICIES)
-    agent = loaded.agent("demo", "assistant")
-    import yaml
-
-    again = config.parse_agent(loaded.providers, loaded.policies, loaded.sets["demo"], agent.id, yaml.safe_load(config.agent_yaml(agent)))
-    assert again == agent
+        config.parse_agent({}, config.CredentialSet("one", "", "UTC", {}, ()), "../two", {})
 
 
 def test_an_agent_can_keep_nothing_it_reads():
     loaded = config.load(EXAMPLE, POLICIES)
     data = {
-        "model": "local/example-model", "instructions": "x", "tools": ["demo"],
+        "instructions": "x", "tools": ["demo"],
         "keep": {"reasoning": False, "content": False, "reply": False, "tool_results": ["demo.save_note"]},
         "latest_only": ["demo.list_notes"],
     }
-    agent = config.parse_agent(loaded.providers, loaded.policies, loaded.sets["demo"], "reader", data)
+    agent = config.parse_agent(loaded.policies, loaded.sets["demo"], "reader", data)
     assert not agent.keep.reasoning and not agent.keep.content and not agent.keep.reply
     assert not agent.keep.result("demo.list_notes") and agent.keep.result("demo.save_note")
     assert agent.latest_only == ("demo.list_notes",)
-    # Saved again (as the panel does), the settings stay.
-    assert "keep:" in config.agent_yaml(agent) and "latest_only:" in config.agent_yaml(agent)
 
 
 def test_keep_names_only_the_agents_own_tools():
     loaded = config.load(EXAMPLE, POLICIES)
     set_ = loaded.sets["demo"]
-    base = {"model": "local/example-model", "instructions": "x", "tools": ["demo"]}
+    base = {"instructions": "x", "tools": ["demo"]}
     with pytest.raises(ConfigError):
-        config.parse_agent(loaded.providers, loaded.policies, set_, "a", {**base, "keep": {"tool_results": ["demo.secret"]}})
+        config.parse_agent(loaded.policies, set_, "a", {**base, "keep": {"tool_results": ["demo.secret"]}})
     with pytest.raises(ConfigError):
-        config.parse_agent(loaded.providers, loaded.policies, set_, "a", {**base, "keep": {"thoughts": False}})
+        config.parse_agent(loaded.policies, set_, "a", {**base, "keep": {"thoughts": False}})
     with pytest.raises(ConfigError):
-        config.parse_agent(loaded.providers, loaded.policies, set_, "a", {**base, "latest_only": ["other.now"]})
+        config.parse_agent(loaded.policies, set_, "a", {**base, "latest_only": ["other.now"]})
 
 
 def test_a_tool_server_has_no_way_out_unless_its_config_says_so():

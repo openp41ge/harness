@@ -197,7 +197,7 @@ def create_app(folder: Path, manager_url: str, token: str, client: httpx.AsyncCl
         response.delete_cookie(COOKIE, path="/")
         return response
 
-    @app.api_route("/api/{path:path}", methods=["GET", "POST", "PUT"])
+    @app.api_route("/api/{path:path}", methods=["GET", "POST"])
     async def proxy(path: str, request: Request) -> Response:
         if not signed_in(request):
             raise HTTPException(401, "Sign in first.")
