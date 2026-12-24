@@ -19,8 +19,9 @@ is one setting), and the reviewer's. A deployment needs:
   or elsewhere, which the manager reaches at `HARNESS_MODEL_URL`.
 
 A deployment's own settings, config and records are kept in a repo of its own, never here: its
-settings file (`deploy/settings.example.env` says what goes in it), its config (credential sets, their
-tool servers and agents, as YAML), its businesses' tool servers and cloud accounts.
+settings file (`deploy/settings.example.env` says what goes in it) and its config (credential sets,
+their tool servers and agents, as YAML). A business's own sets, tool servers and cloud accounts can
+be kept in that business's repo instead (below).
 
 The config is kept only in the deployment's repo (the user's choice, 2026-12-24) and submitted to
 the harness, which checks all of it and replaces its own config only if it's all right
@@ -28,6 +29,26 @@ the harness, which checks all of it and replaces its own config only if it's all
 a tool server or an agent unless `--remove` is given, and says which first; `--check` only says what
 would change. If the harness loses its data, submitting again puts every agent back. The panel
 shows the config, YAML and all, and never changes it.
+
+### A business's own repo
+
+A business's agents, tool servers and their images belong with that business, beside the code
+that talks to its accounts, not in the deployment (the user's view, 2026-12-24). Its repo keeps a
+harness folder anywhere it likes:
+
+```
+<folder>/sets/<set>/           the set, as a submission takes it: set.yaml, tools/, agents/
+<folder>/images/<name>.image   one per tool server image: IMAGE=<set>-<name>:<tag>, PATHS (what it's
+                               built from), DOCKERFILE, and TEST (run in it with no network)
+```
+
+The deployment names it in its sources file (`HARNESS_SOURCES`), one line each:
+`<repo> <commit> <folder> <set>...`. The commit is a full id, so nothing the business merges runs
+until the deployment moves it on, and the line names every set the repo may provide, so it can't
+take another's. Each deploy builds the images on the host from what's committed at that commit,
+runs their tests, and submits the business's sets with the deployment's own, all at once
+(`harness/sources.py`). An image must be named for one of the source's sets, and two sources can't
+name the same set.
 
 ## The code
 
@@ -42,6 +63,7 @@ shows the config, YAML and all, and never changes it.
   internet on a network of its own. Agents never have one.
 - `harness/config.py`: policies, credential sets, tool servers and agents.
 - `harness/submit.py`: a submission of the config from the deployment's repo.
+- `harness/sources.py`: sets and tool server images kept in businesses' own repos, at pinned commits.
 - `harness/provider.py`: the model servers' API (OpenAI-compatible so far).
 - `harness/tools.py`: the MCP client for tool servers. `harness/toolservers/demo.py`: a demo one.
   A business's own tool servers are images of their own, kept with that business. Tool servers

@@ -217,6 +217,10 @@ Where the build differs from the design above, for now:
 - **Agent configs are kept in the deployment's repo and submitted** (`deploy/submit.sh`, the
   user's choice, 2026-12-24); the host commits each submission to a git repo of its own
   (`$HARNESS_HOME/config`), since it holds no credentials for the deployment's.
+- **A business's sets and tool server images can be kept in its own repo** (the user's view,
+  2026-12-24: they belong with the business), which the deployment names at a pinned commit in its
+  sources file; each deploy builds the images and submits those sets with its own
+  (`harness/sources.py`).
 - **The manager holds the conversation**, not the agent's container, so the record can't be forged
   from inside it. The container only drives the loop; it matters once tools run code.
 - **Replies are flagged, not held**, since they only go to the panel.

@@ -21,10 +21,21 @@ for option in "$@"; do
     *) echo "Unknown option $option." >&2; exit 64 ;;
   esac
 done
+here=$(cd "$(dirname "$0")/.." && pwd)
 if [ -n "${HARNESS_CONFIG_DIR:-}" ]; then
   config=$(cd "$(dirname "$settings")/$HARNESS_CONFIG_DIR" && pwd)
+elif [ -z "${HARNESS_SOURCES:-}" ]; then
+  config=$here/examples/config
 else
-  config=$(cd "$(dirname "$0")/../examples/config" && pwd)
+  config=-
+fi
+# The sets kept in businesses' own repos (harness/sources.py), beside the deployment's own: all of
+# them are submitted at once, as a submission replaces every set.
+if [ -n "${HARNESS_SOURCES:-}" ]; then
+  combined=$(mktemp -d)
+  trap 'rm -rf "$combined"' EXIT
+  python3 -I "$here/harness/sources.py" config "$(dirname "$settings")/$HARNESS_SOURCES" "$config" "$combined/config"
+  config=$combined/config
 fi
 # Only sets/, and no hidden files or macOS's extended attributes.
 COPYFILE_DISABLE=1 tar -C "$config" --exclude '.*' -cf - sets \
