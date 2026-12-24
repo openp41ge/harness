@@ -15,6 +15,13 @@
   animation: harness-slide-in 180ms ease-out;
   transition: transform 180ms ease-out;
 }
+/* Each level under the top one moves 3rem further left (stack.js). */
+.harness-level[data-above="1"] { transform: translateX(-3rem); }
+.harness-level[data-above="2"] { transform: translateX(-6rem); }
+.harness-level[data-above="3"] { transform: translateX(-9rem); }
+.harness-level[data-above="4"] { transform: translateX(-12rem); }
+.harness-level[data-above="5"] { transform: translateX(-15rem); }
+.harness-level[data-above="6"] { transform: translateX(-18rem); }
 @media (prefers-reduced-motion: reduce) {
   .harness-level { animation: none; transition: none; }
 }

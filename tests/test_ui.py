@@ -52,3 +52,9 @@ def test_the_built_page_loads_nothing_from_elsewhere():
     assert re.findall(r'(?:src|href)="([^"]+)"', page) == ["/static/app.css", "/static/app.js"]
     script = (BUILT / "app.js").read_text()
     assert not re.search(r"\bimport\s*\(", script) and not re.search(r'from\s*"https?:', script)
+
+
+@pytest.mark.parametrize("path", SOURCES, ids=lambda p: p.name)
+def test_no_inline_styles(path):
+    # The panel's content security policy (style-src 'self') drops them, so they'd silently do nothing.
+    assert not re.search(r"\sstyle=", path.read_text()), f"{path.name} sets an inline style: use a class in app.css"

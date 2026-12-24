@@ -3,14 +3,14 @@
 // left, so a strip of each still shows. Clicking a level closes the levels opened from it,
 // clicking the page closes them all, and Escape closes the top one.
 //
+// How far a level moves is in app.css, by how many levels are over it (data-above): the panel's
+// content security policy allows no inline styles, so none is set here.
+//
 // Each level has a hash, the address that shows it, so a level can be linked to and the browser's
 // Back goes down a level. Closing goes to the hash of the level below, or `base` for none.
 import { html } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import { Light } from "./base.js";
-
-// How far each level under the top one moves left, in rem.
-const STEP = 3;
 
 class Stack extends Light {
   static properties = { levels: {}, base: {} };
@@ -48,7 +48,7 @@ class Stack extends Light {
         const above = count - 1 - depth;
         return html`
           <section class="harness-level fixed top-0 right-0 h-full w-full max-w-2xl bg-base-100 shadow-2xl z-50 overflow-y-auto"
-            style="transform: translateX(-${above * STEP}rem)" aria-label=${level.title}>
+            data-above=${Math.min(above, 6)} aria-label=${level.title}>
             <div class="sticky top-0 z-10 bg-base-100 border-b border-base-300 px-6 py-3 flex items-center gap-3">
               <h2 class="text-lg font-bold flex-1 truncate">${level.title}</h2>
               <button class="btn btn-sm btn-circle btn-ghost" type="button" aria-label="Close" @click=${() => this.close(depth)}>✕</button>
