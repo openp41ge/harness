@@ -156,6 +156,31 @@ class Launcher:
         container.start()
         return name
 
+    def pull(self, image: str, login: dict[str, str] | None) -> None:
+        """Pulls an image named by its digest (config.DIGEST), unless the host has it: Docker checks
+        what it's sent against the digest, so it's exactly the image applied."""
+        try:
+            self.client.images.get(image)
+            return
+        except self.docker.errors.ImageNotFound:
+            pass
+        self.client.images.pull(image, auth_config=login)
+
+    def clear_tools(self, set_name: str, keep: frozenset[str] = frozenset()) -> list[str]:
+        """Removes the set's tool servers but those named in keep: gone from its config, or the set
+        itself gone. Says which."""
+        gone = []
+        for container in self.client.containers.list(all=True, filters={"label": [f"{LABEL}=tool", f"{LABEL}.set={set_name}"]}):
+            name = container.name.removeprefix(f"harness-tool-{set_name}-")
+            if name in keep:
+                continue
+            try:
+                container.remove(force=True)
+                gone.append(name)
+            except (self.docker.errors.NotFound, self.docker.errors.APIError):
+                pass
+        return gone
+
     def _egress(self, server: ToolServer):
         name = egress_network(server)
         try:

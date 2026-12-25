@@ -214,6 +214,25 @@ def create_app(folder: Path, manager_url: str, token: str, client: httpx.AsyncCl
             raise HTTPException(502, "The manager isn't answering.") from None
         return Response(upstream.content, status_code=upstream.status_code, media_type="application/json")
 
+    # The config API (harness/api.py), passed on to the manager as it's called: with the caller's
+    # own token, not the panel's, which the manager checks. Wrong tokens are slowed down here, by
+    # address, as wrong passwords are. No cookie counts, so no other site's page can call it.
+    api_throttle = Throttle()
+
+    @app.api_route("/apis/{path:path}", methods=["GET", "PUT", "POST", "DELETE"])
+    async def config_api(path: str, request: Request) -> Response:
+        wait = api_throttle.wait(address(request))
+        if wait:
+            raise HTTPException(429, f"Too many wrong tokens. Try again in {int(wait) + 1} seconds.")
+        headers = {"authorization": request.headers.get("authorization", ""), "content-type": request.headers.get("content-type", "application/octet-stream")}
+        try:
+            upstream = await http.request(request.method, f"{manager_url}/apis/{path}", params=request.query_params, content=await request.body() or None, headers=headers)
+        except httpx.HTTPError:
+            raise HTTPException(502, "The manager isn't answering.") from None
+        if upstream.status_code == 401:
+            api_throttle.fail(address(request))
+        return Response(upstream.content, status_code=upstream.status_code, media_type=upstream.headers.get("content-type", "application/json"))
+
     return app
 
 

@@ -39,6 +39,8 @@ services:
       HARNESS_RUN: /run/harness
       HARNESS_HOST_RUN: ${HARNESS_HOME:?}/run
       HARNESS_HOST_SECRETS: ${HARNESS_HOME:?}/secrets
+      HARNESS_SECRETS: /secrets
+      HARNESS_API: /api
       HARNESS_MODEL_URL: ${HARNESS_MODEL_URL:?the agents' model server}
       HARNESS_MODEL: ${HARNESS_MODEL:?the agents' model}
       HARNESS_REVIEWER_URL: ${HARNESS_REVIEWER_URL:?the reviewer's server}
@@ -48,6 +50,10 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       - ${HARNESS_HOME:?}/config:/config
       - ${HARNESS_HOME:?}/run:/run/harness
+      # The config API writes sets' secrets, and keeps its tokens (harness/api.py). The manager
+      # already controls Docker, which is root on the host, so this gives it nothing more.
+      - ${HARNESS_HOME:?}/secrets:/secrets
+      - ${HARNESS_HOME:?}/api:/api
     networks:
       panel: {ipv4_address: 172.30.250.10}
       review: {}

@@ -20,6 +20,7 @@ import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from . import api as config_api
 from . import config as configuration
 from .config import ConfigError
 from .provider import OpenAICompatible, Provider
@@ -37,6 +38,10 @@ class Settings:
         self.run_dir = Path(env.get("HARNESS_RUN", "/run/harness"))
         self.host_run_dir = env.get("HARNESS_HOST_RUN", "")
         self.host_secrets_dir = env.get("HARNESS_HOST_SECRETS", "")
+        # The config API's tokens, and the secrets it writes (harness/api.py): the host's folders,
+        # as the manager's container sees them.
+        self.api_dir = Path(env.get("HARNESS_API", "/api"))
+        self.secrets_dir = Path(env.get("HARNESS_SECRETS", "/secrets"))
         self.image = env.get("HARNESS_IMAGE", "harness:dev")
         # The harness assumes no model (the user's rule, 2026-12-24): the deployment names the one
         # model every agent runs on and its reviewer, and the manager won't start without them.
@@ -91,6 +96,33 @@ def create_app(settings: Settings, engine: RunEngine | None = None, client: http
             scheduler.cancel()
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+
+    # The config API (harness/api.py), with tokens of its own, not the panel's.
+    tokens = config_api.Tokens(settings.api_dir)
+    tokens.ensure_admin()
+    secrets_store = config_api.Secrets(settings.secrets_dir)
+
+    def pull(image: str, login: dict[str, str] | None) -> None:
+        state["engine"].launcher.pull(image, login)
+
+    def removing(set_name: str) -> None:
+        if any(live.set.name == set_name for live in run_engine().live.values()):
+            raise ValueError(f"Set {set_name} has runs going on: remove it once they've ended.")
+        if hasattr(run_engine().launcher, "clear_tools"):
+            run_engine().launcher.clear_tools(set_name)
+
+    def applied(set_name: str) -> None:
+        try:
+            keep = frozenset(load().sets[set_name].tool_servers)
+        except (ConfigError, KeyError):
+            return
+        if hasattr(run_engine().launcher, "clear_tools"):
+            gone = run_engine().launcher.clear_tools(set_name, keep)
+            if gone:
+                log.info("Stopped set %s's tool servers no longer in it: %s.", set_name, ", ".join(gone))
+
+    app.include_router(config_api.router(
+        tokens, secrets_store, config_api.Configs(settings.config_dir, settings.policies_dir, secrets_store, pull), removing, applied))
 
     def authorised(request: Request) -> None:
         given = request.headers.get("authorization", "").removeprefix("Bearer ")

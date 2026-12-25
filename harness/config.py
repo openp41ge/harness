@@ -79,6 +79,15 @@ class ToolServer:
     # a tool server whose calls are fixed in its code, with no dependencies to go wrong, needs no
     # proxy to gate them). Every other tool server, and every agent, has no way out.
     egress: bool = False
+    # The set's credential its image is pulled from its registry with (the user's choice,
+    # 2026-12-25: each project's CI publishes its image, which the harness pulls by digest). Without
+    # one, the image is one on the host already (built there, or the harness's own).
+    pull_secret: str = ""
+
+
+# An image pulled from a registry is named by its digest, so what runs is exactly what was applied:
+# a tag moved on in the registry changes nothing here.
+DIGEST = re.compile(r"^[a-z0-9][a-z0-9._/:-]*@sha256:[0-9a-f]{64}$")
 
 
 @dataclass(frozen=True)
@@ -231,7 +240,12 @@ def parse_tool_server(set_: CredentialSet, name: str, data: Any) -> ToolServer:
     egress = data.get("egress", False)
     if not isinstance(egress, bool):
         raise ConfigError(f"Tool server {name}: egress must be true or false.")
-    return ToolServer(set_.name, name, image, _strings(data.get("command"), f"Tool server {name}: command"), dict(tools), credentials, dict(env), egress)
+    pull_secret = data.get("pull_secret") or ""
+    if pull_secret and (not isinstance(pull_secret, str) or pull_secret not in set_.credentials):
+        raise ConfigError(f"Tool server {name}: pull_secret names {pull_secret!r}, which {set_.name} doesn't hold.")
+    if (pull_secret or "@" in image) and not DIGEST.match(image):
+        raise ConfigError(f"Tool server {name}: an image pulled from a registry is named by its digest, as name@sha256:<64 hex digits>.")
+    return ToolServer(set_.name, name, image, _strings(data.get("command"), f"Tool server {name}: command"), dict(tools), credentials, dict(env), egress, pull_secret)
 
 
 def parse_agent(policies: dict[str, Policy], set_: CredentialSet, agent_id: str, data: Any) -> Agent:

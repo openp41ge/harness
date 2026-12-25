@@ -132,6 +132,11 @@ def apply(config_dir: Path, files: dict[str, bytes], summary: str) -> None:
     for path in incoming.iterdir():
         path.rename(config_dir / path.name)
     incoming.rmdir()
+    commit(config_dir, summary)
+
+
+def commit(config_dir: Path, summary: str) -> None:
+    """Commits the config as it is now to its git history (made if it has none)."""
     env = {**os.environ, "GIT_AUTHOR_NAME": "harness submit", "GIT_AUTHOR_EMAIL": "submit@harness.local",
            "GIT_COMMITTER_NAME": "harness submit", "GIT_COMMITTER_EMAIL": "submit@harness.local"}
     if not (config_dir / ".git").exists():

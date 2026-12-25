@@ -23,12 +23,63 @@ settings file (`deploy/settings.example.env` says what goes in it) and its confi
 their tool servers and agents, as YAML). A business's own sets, tool servers and cloud accounts can
 be kept in that business's repo instead (below).
 
-The config is kept only in the deployment's repo (the user's choice, 2026-12-24) and submitted to
-the harness, which checks all of it and replaces its own config only if it's all right
-(`deploy/submit.sh <settings file>`, which each deploy runs too). A submission never removes a set,
-a tool server or an agent unless `--remove` is given, and says which first; `--check` only says what
-would change. If the harness loses its config, submitting again puts every agent back. The panel
-shows the config, YAML and all, and never changes it.
+Config comes in one way: the config API, as Kubernetes' control plane (below). Each project's
+repo is the source of its sets (the user's choice, 2026-12-24), and the harness keeps only what was
+applied to it, its config. If the harness loses it, applying again puts every agent back. The
+deployment's own sets are applied by `deploy/submit.sh <settings file>`, which each deploy runs
+too: `--check` only says what would change, and nothing is removed from a set unless `--remove` is
+given. The panel shows the config, YAML and all, and never changes it.
+
+### The config API
+
+Under `/apis/harness.openp41ge.dev/v1` on the panel's HTTPS port, on the local network only
+(`harness/api.py`; the plan is `plans/2026-12-25-config-api.md`). A project applies its set as
+manifests, several to a file between `---` lines:
+
+```yaml
+apiVersion: harness.openp41ge.dev/v1
+kind: Set                 # then a ToolServer for each tool server, and an Agent for each agent
+metadata: {name: example-shop}
+spec: {description: ..., timezone: Europe/London, details: {...}, credentials: [registry, logs-reader]}
+---
+apiVersion: harness.openp41ge.dev/v1
+kind: ToolServer
+metadata: {name: logs, set: example-shop}
+spec:
+  image: registry.example.com/shop/logs-tool@sha256:...   # by digest, published by the project's CI
+  pull_secret: registry      # the set's credential it's pulled with: {"username": ..., "password": ...}
+  tools: {read_entries: read, record: record}
+  credentials: [logs-reader]
+---
+apiVersion: harness.openp41ge.dev/v1
+kind: Agent
+metadata: {name: nightly-check, set: example-shop}
+spec:
+  instructions: ...
+  tools: [logs]
+  record_to: logs.record
+  triggers: [{schedule: {cron: "0 4 * * *", message: "Check last night's logs."}}]
+```
+
+Each spec holds what that kind's file did (`set.yaml`, `tools/<name>.yaml`, `agents/<name>.yaml`),
+and is kept as that file. An agent's `triggers` are its schedule, one for now.
+
+| Call | Who | What |
+| --- | --- | --- |
+| `PUT /sets/{set}` | its token | Applies all of the set, all or nothing, after the manager's own checks, pulling its images. `?dryRun=true` only says what would change; `?prune=true` lets it remove what isn't sent. Committed to the config's history with the token's id. |
+| `GET /sets/{set}` | its token | The set's manifests, as applied. |
+| `GET /sets` | any | The sets the token reaches. |
+| `PUT /sets/{set}/secrets/{name}` | its token | A credential, up to 64 KiB, mounted read-only into the set's tool servers. Never returned, never committed. |
+| `GET /sets/{set}/secrets` | its token | Each credential's name, whether it's set and since when. |
+| `DELETE /sets/{set}/secrets/{name}` | its token | Removes one. |
+| `POST /sets` `{"name"}`, `DELETE /sets/{set}` | admin | Makes or removes a set: removing one stops its tool servers and takes its secrets and tokens. |
+| `POST /sets/{set}/tokens`, `GET` it, `DELETE .../tokens/{id}` | admin | Issues a set's token, shown once (only its hash is kept), lists or revokes them. |
+
+A set's token reaches its own set only: tools come only from its own tool servers, base policies
+always apply, and every container is made from the manager's templates, so it can't widen anything
+beyond the set. The admin token can do all of it; the manager makes it the first time it starts
+(`$HARNESS_HOME/api/admin-token`), and the deployment reads it over ssh, so nobody places it. Wrong
+tokens are slowed down, as wrong passwords are, and every change is logged without values.
 
 ### Records are the business's
 
@@ -73,7 +124,9 @@ name the same set.
   privileges; a tool server's config can only say `egress: true`, which gives it a way out to the
   internet on a network of its own. Agents never have one.
 - `harness/config.py`: policies, credential sets, tool servers and agents.
-- `harness/submit.py`: a submission of the config from the deployment's repo.
+- `harness/api.py`: the config API: sets applied as manifests, tokens per set, secrets.
+  `harness/manifests.py`: manifests, and the config's files they map onto.
+- `harness/submit.py`: the old submission of the whole config, kept until nothing uses it.
 - `harness/sources.py`: sets and tool server images kept in businesses' own repos, at pinned commits.
 - `harness/provider.py`: the model servers' API (OpenAI-compatible so far).
 - `harness/tools.py`: the MCP client for tool servers. `harness/toolservers/demo.py`: a demo one.
@@ -104,9 +157,10 @@ name the same set.
 
 ```
 $HARNESS_HOME/app       this repo, copied by deploy/deploy.sh
-$HARNESS_HOME/config    sets/: a git repo of its own, written only by a submission, each one committed
+$HARNESS_HOME/config    sets/: a git repo of its own, written only through the config API, each apply committed
 $HARNESS_HOME/run       one folder per live run, holding its socket
-$HARNESS_HOME/secrets   <set>/<credential>, mounted read-only into that set's tool servers only
+$HARNESS_HOME/secrets   <set>/<credential>, sent through the config API, mounted read-only into that set's tool servers only
+$HARNESS_HOME/api       the config API's admin token, and the hashes of sets' tokens
 $HARNESS_HOME/panel     the password's hash and the panel's certificate
 $HARNESS_HOME/manager.env   the manager's token
 $HARNESS_HOME/settings.env  the deployment's settings, copied by deploy/deploy.sh

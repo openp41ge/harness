@@ -1,6 +1,17 @@
 # Config through an API, as Kubernetes' control plane
 
-Written 25 December 2026. Not built yet.
+Written 25 December 2026. Steps 1 to 5 built on 25 December (`harness/api.py`,
+`harness/manifests.py`, `deploy/submit.sh` as its client); not deployed yet. As built:
+
+- The admin token can do whatever a set's token can, so the deployment's own client applies its
+  sets with it. It's still never given to a project.
+- `deploy/submit.sh` never removes a set: sets it doesn't have are left alone, as they may be
+  another project's. `--remove` lets it prune within each of its sets.
+- A pull secret is JSON, `{"username": ..., "password": ...}`, such as a GitLab deploy token's.
+- Applying a set stops its tool servers no longer in it; removing a set stops all of them, and is
+  refused while it has runs going on.
+- Secrets are files readable by the tool server's user (as keys placed by hand were), in a folder
+  of each set's that only the harness's user can open.
 
 ## What it's for
 
