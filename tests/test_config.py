@@ -110,6 +110,16 @@ def test_every_agent_names_a_record_tool_of_its_own():
         config.parse_agent(loaded.policies, set_, "a", {**base, "tools": [], "record_to": "demo.record"})
 
 
+def test_one_run_at_a_time_is_on_unless_an_agent_says_not():
+    loaded = config.load(EXAMPLE, POLICIES)
+    set_ = loaded.sets["demo"]
+    base = {"instructions": "x", "tools": ["demo"], "record_to": "demo.record"}
+    assert config.parse_agent(loaded.policies, set_, "a", base).one_at_a_time
+    assert not config.parse_agent(loaded.policies, set_, "a", {**base, "one_at_a_time": False}).one_at_a_time
+    with pytest.raises(ConfigError, match="one_at_a_time"):
+        config.parse_agent(loaded.policies, set_, "a", {**base, "one_at_a_time": "yes"})
+
+
 def test_a_tool_server_has_no_way_out_unless_its_config_says_so():
     loaded = config.load(EXAMPLE, POLICIES)
     set_ = loaded.sets["demo"]

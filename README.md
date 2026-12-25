@@ -82,6 +82,10 @@ name the same set.
 - `harness/memory.py`: runs and approvals, held in memory only, briefly.
 - What a run's record keeps is set per agent (`keep`, `latest_only`), so an agent that reads
   sensitive data can keep none of it. `record_to` says which tool it goes to.
+- An agent runs one at a time unless its config says `one_at_a_time: false` (the user's choice,
+  2026-12-25): a start while one of its runs is live is refused, and a scheduled one skipped.
+  Before each run's container starts, the manager removes any of that agent's containers no live
+  run owns, and on starting it removes every agent's container left from before it restarted.
 - `harness/panel/`: the panel (password sign-in, its own certificate, a proxy to the manager).
 - `harness/panel/ui/`: the panel's page, Lit components styled with Tailwind and DaisyUI (the user's
   choice, 2026-12-23), built by the Dockerfile's first stage into one script and one stylesheet. The

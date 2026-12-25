@@ -125,6 +125,9 @@ class Agent:
     latest_only: tuple[str, ...] = ()
     # The tool (of kind record, "server.tool") the manager hands each event of its runs to.
     record_to: str = ""
+    # Whether a run is refused while another of this agent's is live (the user's choice,
+    # 2026-12-25: on unless its config says not, so nothing runs twice by accident).
+    one_at_a_time: bool = True
 
 
 @dataclass(frozen=True)
@@ -275,13 +278,16 @@ def parse_agent(policies: dict[str, Policy], set_: CredentialSet, agent_id: str,
     latest_only = _strings(data.get("latest_only"), f"Agent {agent_id}: latest_only")
     for tool in latest_only:
         _tool_ref(set_, agent_id, tools, tool, "latest_only")
+    one_at_a_time = data.get("one_at_a_time", True)
+    if not isinstance(one_at_a_time, bool):
+        raise ConfigError(f"Agent {agent_id}: one_at_a_time must be true or false.")
     max_steps = data.get("max_steps", 12)
     idle_seconds = data.get("idle_seconds", 300)
     if not isinstance(max_steps, int) or not 1 <= max_steps <= 200:
         raise ConfigError(f"Agent {agent_id}: max_steps must be 1 to 200.")
     if not isinstance(idle_seconds, int) or not 0 <= idle_seconds <= 3600:
         raise ConfigError(f"Agent {agent_id}: idle_seconds must be 0 to 3600.")
-    return Agent(set_.name, agent_id, name, instructions, tools, extra, schedule, max_steps, idle_seconds, keep, latest_only, record_to)
+    return Agent(set_.name, agent_id, name, instructions, tools, extra, schedule, max_steps, idle_seconds, keep, latest_only, record_to, one_at_a_time)
 
 
 def _tool_ref(set_: CredentialSet, agent_id: str, tool_servers: tuple[str, ...], ref: str, what: str) -> None:

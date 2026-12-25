@@ -43,6 +43,11 @@ class FakeLauncher:
     def __init__(self, run_dir):
         self.run_dir = run_dir
         self.started = []
+        self.cleared = []  # (set, agent, runs kept) each time it's asked to clear leftovers
+
+    def clear_agents(self, set_name=None, agent_id=None, keep=frozenset()):
+        self.cleared.append((set_name, agent_id, keep))
+        return []
 
     def ensure_tool_server(self, server):
         return "demo-host"
@@ -265,3 +270,52 @@ async def test_what_an_agent_doesnt_keep_never_reaches_the_record(setup):
     assert results["c2"] == "result of now" and results["c1"].startswith("[An earlier result")
     lengths = [item for event in events for item in event.get("not_kept", [])]
     assert {"field": "content", "characters": len("result of now")} in lengths
+
+
+async def test_an_agent_runs_one_at_a_time_unless_its_config_says_not(setup):
+    adapter = FakeAdapter([{"content": "First."}, {"content": "Again."}])
+    engine, tools = engine_for(setup, adapter)
+    first = await engine.start("demo", "assistant", "One", "test")
+    with pytest.raises(RunError, match="already running"):
+        await engine.start("demo", "assistant", "Two", "schedule")
+    await finished(engine, first)
+    # Before its container started, the manager cleared any of the agent's that no live run owns.
+    assert engine.launcher.cleared[0][:2] == ("demo", "assistant") and first["id"] in engine.launcher.cleared[0][2]
+    second = await engine.start("demo", "assistant", "Three", "test")  # allowed once the first has ended
+    await finished(engine, second)
+
+    agent_file = setup / "config" / "sets" / "demo" / "agents" / "assistant.yaml"
+    agent_file.write_text(agent_file.read_text() + "one_at_a_time: false\n")
+    engine, _ = engine_for(setup, FakeAdapter([{"content": "A."}, {"content": "B."}]))
+    runs = [await engine.start("demo", "assistant", message, "test") for message in ("A", "B")]
+    for run in runs:
+        assert (await finished(engine, run))[0]["status"] == "finished"
+
+
+def test_leftover_agent_containers_are_removed_but_live_runs_kept():
+    from harness.launcher import LABEL, Launcher
+
+    class Container:
+        def __init__(self, run_id):
+            self.labels = {LABEL: "agent", f"{LABEL}.run": run_id}
+            self.removed = False
+
+        def remove(self, force=False):
+            self.removed = True
+
+    class Containers:
+        def __init__(self, found):
+            self.found, self.filters = found, None
+
+        def list(self, all=False, filters=None):
+            self.filters = filters
+            return self.found
+
+    launcher = Launcher.__new__(Launcher)  # no Docker here
+    import types
+    launcher.docker = types.SimpleNamespace(errors=types.SimpleNamespace(NotFound=LookupError, APIError=RuntimeError))
+    old, live = Container("old-run"), Container("live-run")
+    launcher.client = types.SimpleNamespace(containers=Containers([old, live]))
+    assert launcher.clear_agents("demo", "assistant", frozenset({"live-run"})) == ["old-run"]
+    assert old.removed and not live.removed
+    assert launcher.client.containers.filters == {"label": [f"{LABEL}=agent", f"{LABEL}.set=demo", f"{LABEL}.agent=assistant"]}

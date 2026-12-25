@@ -143,6 +143,11 @@ class RunEngine:
             raise RunError("Give the agent a message.")
         config = self.load_config()
         agent = config.agent(set_name, agent_id)
+        if agent.one_at_a_time:
+            # Checked and the run added with no await between, so two starts can't both pass.
+            running = next((run_id for run_id, live in self.live.items() if live.set.name == set_name and live.agent.id == agent_id), None)
+            if running:
+                raise RunError(f"{agent.name} is already running (run {running}): send that run a follow-up instead, or wait for it to end.")
         meta = self.memory.new_run(set_name, agent_id, trigger, message)
         live = LiveRun(meta, agent, config.sets[set_name], config.policies_for(agent), self.model, self.model_name)
         live.inbox.put_nowait(message)
@@ -251,6 +256,11 @@ class RunEngine:
                 socket_path = folder / "socket"
                 server = await asyncio.start_unix_server(lambda r, w: self._serve(live, r, w), path=str(socket_path))
                 socket_path.chmod(0o666)  # the agent runs as nobody; only its own folder is mounted
+                # Nothing of this agent's left running from before: a container no live run owns
+                # (a restart's, or one stuck) is removed before this one starts.
+                left = await asyncio.to_thread(self.launcher.clear_agents, live.set.name, live.agent.id, frozenset(self.live))
+                if left:
+                    log.warning("Run %s: removed %s's containers left from runs %s", run_id, live.agent.id, ", ".join(left))
                 live.container = await asyncio.to_thread(self.launcher.start_agent, run_id, live.set.name, live.agent.id)
                 watchdog = asyncio.create_task(self._watch_connect(live))
                 try:
@@ -493,6 +503,12 @@ class RunEngine:
         self._save(live)
         return {"ok": True}
 
+    def clear_leftovers(self) -> None:
+        """On start: any agent's container is a restart's leftover, as no run is live yet."""
+        left = self.launcher.clear_agents(keep=frozenset(self.live))
+        if left:
+            log.warning("Removed agents' containers left from before the restart (runs %s)", ", ".join(left))
+
     # MARK: Schedules
 
     async def scheduler(self, interval: float = 20) -> None:
@@ -517,6 +533,8 @@ class RunEngine:
                     if due <= current.astimezone(zone):
                         try:
                             await self.start(set_.name, agent.id, agent.schedule.message, "schedule")
+                        except RunError as error:
+                            log.warning("Skipped %s/%s's scheduled run: %s", set_.name, agent.id, error)
                         except Exception:
                             log.exception("Couldn't start %s/%s on its schedule", set_.name, agent.id)
             last = current

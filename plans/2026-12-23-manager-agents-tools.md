@@ -56,6 +56,10 @@ on the host. Hence:
   message, on a schedule, or later on an event. A new container is made for the work and
   thrown away after it, so nothing a compromised agent does survives into the next task. A follow-up message
   soon after reuses the same container. The manager caps how many run at once.
+- **One run at a time, by default** (the user's choice, 2026-12-25): a setting in each agent's
+  config, `one_at_a_time`, on unless it says `false`. The manager makes sure nothing of the
+  agent's is running before it starts one: no live run, and no container of the agent's left
+  from a restart or stuck, which it removes.
 - **A sealed container:** no network except its connection to the manager, no Docker socket,
   non-root, read-only except a scratch folder, no privileges.
 - **What's kept, and where:** nothing about businesses' runs, by the harness. Its only state is

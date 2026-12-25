@@ -84,6 +84,7 @@ def create_app(settings: Settings, engine: RunEngine | None = None, client: http
                 Launcher(settings.image, settings.host_run_dir, settings.host_secrets_dir, settings.model), MCPTools(), settings.run_dir,
                 max_concurrent=settings.max_concurrent, hold_seconds=settings.hold_seconds,
             )
+            await asyncio.to_thread(state["engine"].clear_leftovers)
             scheduler = asyncio.create_task(state["engine"].scheduler())
         yield
         if scheduler:
@@ -130,7 +131,7 @@ def create_app(settings: Settings, engine: RunEngine | None = None, client: http
                         {
                             "id": a.id, "name": a.name, "instructions": a.instructions, "tools": a.tools,
                             "policies": a.policies, "max_steps": a.max_steps, "idle_seconds": a.idle_seconds,
-                            "keep": a.keep.as_dict(), "latest_only": a.latest_only, "record_to": a.record_to,
+                            "keep": a.keep.as_dict(), "latest_only": a.latest_only, "record_to": a.record_to, "one_at_a_time": a.one_at_a_time,
                             "schedule": {"cron": a.schedule.cron, "message": a.schedule.message} if a.schedule else None,
                             "yaml": text("sets", s.name, "agents", f"{a.id}.yaml"),
                         }

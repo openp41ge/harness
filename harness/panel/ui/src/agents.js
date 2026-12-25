@@ -126,6 +126,7 @@ function agentPanel(overview, set, agent, base, sub) {
     ${row("Schedule", agent.schedule ? html`<code>${agent.schedule.cron}</code>, ${set.timezone}${block(agent.schedule.message)}` : "None: it doesn't run.")}
     ${row("Limits", `${agent.max_steps} steps a message; waits ${agent.idle_seconds} seconds for a follow-up.`)}
     ${row("Its record goes to", agent.record_to)}
+    ${row("Runs", agent.one_at_a_time ? "One at a time: another is refused while one is live." : "Several may run at once.")}
     ${row("Kept in its record", notKept(agent.keep))}
     ${agent.latest_only.length ? row("Only the newest result stays in its context", agent.latest_only.join(", ")) : ""}`;
 }

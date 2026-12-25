@@ -83,6 +83,26 @@ class Launcher:
         )
         return container.id
 
+    def clear_agents(self, set_name: str | None = None, agent_id: str | None = None, keep: frozenset[str] = frozenset()) -> list[str]:
+        """Removes agents' containers that no live run owns (those of the runs in keep stay), of one
+        agent, one set's or all: left by a manager that restarted, or stuck. Says which runs they were."""
+        labels = [f"{LABEL}=agent"]
+        if set_name:
+            labels.append(f"{LABEL}.set={set_name}")
+        if agent_id:
+            labels.append(f"{LABEL}.agent={agent_id}")
+        gone = []
+        for container in self.client.containers.list(all=True, filters={"label": labels}):
+            run_id = container.labels.get(f"{LABEL}.run", "")
+            if run_id in keep:
+                continue
+            try:
+                container.remove(force=True)
+                gone.append(run_id)
+            except (self.docker.errors.NotFound, self.docker.errors.APIError):
+                pass
+        return gone
+
     def stop(self, container_id: str) -> None:
         try:
             self.client.containers.get(container_id).kill()
