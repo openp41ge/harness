@@ -37,66 +37,125 @@ class Runs extends Page {
 }
 customElements.define("harness-runs", Runs);
 
-// The left border's colour says what kind of event it is.
-const borders = {
-  user: "border-info", reply: "border-success", tool_call: "border-warning",
-  held: "border-error", refused: "border-error", step_limit: "border-error", error: "border-error",
-};
+// A run reads as a conversation (the user's choice, 2026-12-25): messages to the agent on the
+// right, the agent on the left, its thinking a card of its own to open, and the run's own notes in
+// the middle. Whatever the agent sends goes through a gate, the review's card: a tool call or
+// reply is shown posted under its gate only once the review (or the administrator) let it through.
 
 /** What the agent's config left out of the record: only its length was kept. */
 function notKept(event, field, label) {
   const gone = (event.not_kept ?? []).find((item) => item.field === field);
-  return gone ? muted(`${label} not kept (${gone.characters.toLocaleString()} characters).`) : "";
+  return gone ? html`<div class="text-xs opacity-70 italic">${label} not kept (${gone.characters.toLocaleString()} characters).</div>` : "";
 }
 
-function eventView(event, setName, pending) {
-  const head = (text) => html`<div class="text-xs text-base-content/60">${when(event.at)} · ${text}</div>`;
-  const body = (() => {
+const words = (text) => html`<div class="whitespace-pre-wrap break-words text-sm">${text}</div>`;
+const code = (value) => html`<pre class="whitespace-pre-wrap break-words text-xs font-mono bg-base-300/60 rounded p-2 mt-1 max-h-72 overflow-auto">${value}</pre>`;
+const args = (value) => code(typeof value === "string" ? value : JSON.stringify(value, null, 2));
+
+/** A message in the conversation: side "end" is to the agent, "start" from it or its tools. */
+const bubble = (side, who, at, body, tone = "") => html`
+  <div class="chat ${side === "end" ? "chat-end" : "chat-start"}">
+    <div class="chat-header text-xs opacity-70 mb-1">${who} <time class="ml-1">${when(at)}</time></div>
+    <div class="chat-bubble ${tone} max-w-[85%]">${body}</div>
+  </div>`;
+
+/** The run's own notes: started, ended, errors. */
+const note = (at, body, tone = "text-base-content/60") => html`
+  <div class="flex flex-col items-center text-center my-3 text-xs ${tone}">
+    <div>${body}</div><time class="opacity-70">${when(at)}</time>
+  </div>`;
+
+// Written out in full so Tailwind keeps them (see app.css).
+const gateTones = { allow: "border-success", flag: "border-warning", hold: "border-error", refused: "border-error" };
+const gateSays = {
+  allow: "Allowed: posted.",
+  flag: "Flagged: posted, and marked for you to look at.",
+  hold: "Held: waits for your approval before it's posted.",
+  refused: "Refused: not posted.",
+};
+
+/** The review's card, a gate between what the agent sent and its being posted. */
+function gate(at, what, decision, review, extra = "") {
+  const fine = review?.filter((v) => v.violation === false).length ?? 0;
+  return html`
+    <div class="mx-auto my-3 w-[92%] rounded-box border-2 border-dashed ${gateTones[decision] ?? "border-base-300"} bg-base-200/60 px-4 py-3">
+      <div class="flex flex-wrap items-center gap-2 text-sm">
+        <span class="font-semibold">Review</span><span class="opacity-70">${what}</span>
+        <span class="ml-auto">${badge(decision)}</span>
+      </div>
+      <div class="text-xs mt-1">${gateSays[decision] ?? decision}
+        ${review?.length ? html`<span class="opacity-70">${fine} of ${review.length} policies found nothing.</span>` : ""}</div>
+      ${review ? fold("Each policy's verdict", verdictTable(review), decision !== "allow") : ""}
+      ${extra}
+      <div class="text-right text-xs opacity-60"><time>${when(at)}</time></div>
+    </div>`;
+}
+
+/** A tool call posted to its tool server, once through the gate. */
+const posted = (call, at) => bubble("start", html`Posted to <span class="font-mono">${call.tool}</span> (${call.kind})`, at,
+  call.arguments == null ? notKept(call, "arguments", "Arguments") : args(call.arguments), "chat-bubble-neutral");
+
+function conversation(events, setName, pending) {
+  const calls = new Map(events.filter((e) => e.type === "tool_call").map((e) => [e.id, e]));
+  const helds = new Map(events.filter((e) => e.type === "held").map((e) => [e.approval, e]));
+  return events.map((event) => {
     switch (event.type) {
       case "started":
-        return html`${head("started")}
-          <div class="text-sm">Model ${event.model}. Tools: ${event.tools.join(", ") || "none"}. Policies: ${event.policies.join(", ")}.</div>
-          ${fold("System prompt", block(event.system))}`;
+        return note(event.at, html`
+          <div>Run started by ${event.trigger} · model ${event.model}</div>
+          <div class="w-full max-w-xl text-left">${fold(`${event.tools.length} tools, ${event.policies.length} policies, the system prompt`, html`
+            <div class="text-xs mb-1">Tools: ${event.tools.join(", ") || "none"}</div>
+            <div class="text-xs mb-1">Policies: ${event.policies.join(", ")}</div>${block(event.system)}`)}</div>`);
       case "user":
-        return html`${head("message to the agent")}${block(event.content)}`;
-      case "model":
-        return html`${head(`model · ${event.usage.prompt_tokens ?? "?"} in, ${event.usage.completion_tokens ?? "?"} out`)}
-          ${event.reasoning ? fold("Thinking", block(event.reasoning)) : notKept(event, "reasoning", "Thinking")}
-          ${event.content ? block(event.content) : notKept(event, "content", "Text")}
-          ${event.tool_calls.length ? muted(`Asks for: ${event.tool_calls.map((c) => c.name).join(", ")}`) : ""}`;
-      case "tool_call":
-        return html`${head(`tool call · ${event.tool} (${event.kind})`)}
-          ${block(JSON.stringify(event.arguments, null, 2))}
-          <div class="text-sm">Review: ${badge(event.decision)}</div>
-          ${fold("Each policy's verdict", verdictTable(event.review), event.decision !== "allow")}`;
-      case "held": {
-        const approval = pending.find((a) => a.id === event.approval);
-        return html`${head("held for approval")}
-          ${approval ? html`<harness-decide .set=${setName} .approval=${approval.id}></harness-decide>` : ""}`;
+        return bubble("end", "To the agent", event.at, event.content == null ? notKept(event, "content", "Message") : words(event.content), "chat-bubble-info");
+      case "model": {
+        const usage = `${event.usage.prompt_tokens ?? "?"} in, ${event.usage.completion_tokens ?? "?"} out`;
+        const thinking = event.reasoning
+          ? html`<div class="w-[85%] my-1">${fold(html`<span class="opacity-80">Thinking</span>`, words(event.reasoning))}</div>`
+          : notKept(event, "reasoning", "Thinking");
+        const sent = event.tool_calls.length
+          ? html`${event.content ? words(event.content) : ""}${event.tool_calls.map((call) => html`
+              <div class="text-sm mt-1">Sent a tool call: <span class="font-mono">${call.name.replace("__", ".")}</span></div>${args(call.arguments)}`)}`
+          : html`<div class="text-sm">Sent a reply, for review.</div>`;
+        return html`${thinking}${bubble("start", html`Agent <span class="opacity-60">· ${usage}</span>`, event.at, sent)}`;
       }
-      case "approval":
-        return html`${head("approval")}${badge(event.status)}${event.by ? ` by ${event.by}` : ""}`;
-      case "tool_result":
-        return html`${head(`result${event.error ? " (error)" : ""}`)}
-          ${event.content == null ? notKept(event, "content", "Result")
-            : event.content.length > 600 ? fold(`${event.content.length} characters`, block(event.content)) : block(event.content)}`;
+      case "tool_call":
+        return html`${gate(event.at, html`of <span class="font-mono">${event.tool}</span>`, event.decision, event.review)}
+          ${event.decision === "hold" ? "" : posted(event, event.at)}`;
+      case "held": {
+        const waiting = pending.find((a) => a.id === event.approval);
+        return waiting ? html`<div class="mx-auto w-[92%] -mt-2 mb-3 px-4">
+          <harness-decide .set=${setName} .approval=${waiting.id}></harness-decide></div>` : "";
+      }
+      case "approval": {
+        const call = calls.get(helds.get(event.approval)?.id);
+        const approved = event.status === "approved";
+        return html`${note(event.at, html`${badge(event.status)} ${event.by ? `by ${event.by}` : ""}`)}
+          ${approved && call ? posted(call, event.at) : ""}`;
+      }
+      case "tool_result": {
+        const call = calls.get(event.id);
+        return bubble("start", html`<span class="font-mono">${call?.tool ?? "Tool"}</span> returned${event.error ? " an error" : ""}`, event.at,
+          event.content == null ? notKept(event, "content", "Result")
+            : event.content.length > 600 ? fold(`${event.content.length.toLocaleString()} characters`, words(event.content)) : words(event.content),
+          event.error ? "chat-bubble-error" : "chat-bubble-neutral");
+      }
       case "reply":
-        return html`${head("reply")}${event.content == null ? notKept(event, "content", "Reply") : block(event.content)}
-          <div class="text-sm">Review: ${badge(event.decision)}</div>
-          ${event.review.length ? fold("Each policy's verdict", verdictTable(event.review), event.decision !== "allow") : ""}`;
+        return html`${gate(event.at, "of the reply", event.decision, event.review)}
+          ${bubble("start", "Agent replied", event.at, event.content == null ? notKept(event, "content", "Reply") : words(event.content),
+            event.decision === "allow" ? "chat-bubble-success" : "chat-bubble-warning")}`;
       case "refused":
-        return html`${head(`refused · ${event.tool}`)}<div class="text-sm text-error">${event.reason}</div>`;
+        return gate(event.at, html`of <span class="font-mono">${event.tool}</span>`, "refused", null, html`<div class="text-xs text-error mt-1">${event.reason}</div>`);
       case "step_limit":
-        return head("step limit reached");
+        return note(event.at, "The agent reached its step limit.", "text-error");
       case "error":
-        return html`${head("error")}<div class="text-sm text-error">${event.message}</div>`;
+        return note(event.at, html`Error: ${event.message}`, "text-error");
       case "ended":
-        return html`${head("ended")}${badge(event.status)}`;
+        return note(event.at, html`Run ended ${badge(event.status)}`);
       default:
-        return head(event.type);
+        return note(event.at, event.type);
     }
-  })();
-  return html`<div class="border-l-4 ${borders[event.type] ?? "border-base-300"} pl-3 py-1 my-3">${body}</div>`;
+  });
 }
 
 class Run extends Page {
@@ -141,7 +200,7 @@ class Run extends Page {
         + `${c.flagged} flagged, ${c.refused} refused. ${c.prompt_tokens} tokens in, ${c.completion_tokens} out.`)}
       ${alertBox(run.error)}
       <div class="card bg-base-100 shadow-sm my-4"><div class="card-body py-3">
-        ${events.map((event) => eventView(event, this.set, pending))}
+        ${conversation(events, this.set, pending)}
       </div></div>
       ${live ? html`
         <form class="card bg-base-100 shadow-sm" @submit=${(event) => this.send(event)}><div class="card-body">
