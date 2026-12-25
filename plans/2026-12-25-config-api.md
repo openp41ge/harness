@@ -152,3 +152,18 @@ This replaces `sources` building images on the host, which goes once projects pu
 5. `deploy/submit.sh` as a client. The user's deployment moves over; a business's own set moves
    when that business's repo changes.
 6. Later: webhook triggers.
+
+## Triggers, later
+
+Not to build yet (the user's view, 2026-12-25: only speculating on what other triggers could
+exist). What's agreed so far:
+
+- **One trigger an agent, in all** (the user's choice, 2026-12-25): a schedule or another kind,
+  never two. `triggers` stays a list, so other kinds sit beside `schedule` without a new format.
+- **Kinds to come** (the user's ideas): `after`, when another agent's run ends (finished, failed or
+  either), such as a failure starting an agent that reviews it; and `webhook`, a project's own
+  automation starting an agent through the API with its set's token.
+- For `after`, still to decide: what the new run is told of the one that ended (facts only, such
+  as its id, outcome and error, with the record read through the business's own tool, is the
+  likeliest). Whatever's decided: the same set only, and no loops (a chain that comes back round
+  is refused when applied).
