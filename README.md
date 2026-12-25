@@ -92,8 +92,9 @@ name the same set.
   page loads nothing from anywhere but the panel (the user's rule, 2026-12-23: no CDN, no downloads);
   packages are pinned in `package-lock.json` and installed with their scripts off. To look at it
   outside Docker: `npm ci --ignore-scripts && npm run build` there, then copy `dist/` to
-  `harness/panel/static/`. Agents, runs and what's about them open in panels from the right,
-  each over the one it was opened from (`stack.js`, the user's design, 2026-12-24).
+  `harness/panel/static/`. The panel is a row of columns, as SmartDoc's and SmartSpec's home
+  (the user's design, 2026-12-25): the sections, then each choice's column to the right, lists
+  narrow and pages (a run, an agent, a file) wider (`ColumnPage` in `parts.js`).
 - `terraform/`: a module for a tool server's Google Cloud account with only the narrow grants it
   needs (`terraform/README.md`). Each credential set's own root is kept with its deployment.
 - `policies/`: the policies, one file each, with examples both ways.

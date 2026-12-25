@@ -172,8 +172,8 @@ Each service account can do one specific job and nothing else. No general permis
 
 A web panel on the business's own network, to review what agents did and to see how they're set
 up. Since 2026-12-24 (the user's choice) it doesn't create or change agents: they're YAML in the
-deployment's repo, submitted to the harness, and the panel shows each one's config and YAML in
-panels that open over each other from the right.
+deployment's repo, submitted to the harness, and the panel shows each one's config and YAML. Since
+2026-12-25 (the user's design) it's a row of columns, each choice opening the next to its right.
 
 - **A container of its own**, not part of the manager. It reads the manager's records, and asks the
   manager for any change (an approval, a follow-up) through a narrow API. No Docker access.
