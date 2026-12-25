@@ -130,7 +130,7 @@ class App extends Light {
     return html`
       <div class="h-screen flex flex-col">
         <header class="navbar shrink-0 min-h-12 bg-neutral text-neutral-content px-4">
-          <a class="font-bold text-lg flex-1" href="#runs">harness</a>
+          <a class="font-bold text-lg flex-1" href="#runs">openp41ge harness</a>
           <button class="btn btn-ghost btn-sm" type="button" @click=${() => this.signOut()}>Sign out</button>
         </header>
         <main class="flex-1 min-h-0 flex overflow-x-auto">
@@ -146,7 +146,7 @@ class App extends Light {
     return html`
       <main class="min-h-screen flex items-center justify-center p-6">
         <form class="card bg-base-100 shadow-md w-full max-w-sm" @submit=${(event) => this.signIn(event)}><div class="card-body">
-          <h1 class="card-title text-xl">${setup ? "Set the panel's password" : "Sign in to harness"}</h1>
+          <h1 class="card-title text-xl">${setup ? "Set the panel's password" : "Sign in to openp41ge harness"}</h1>
           ${setup ? html`
             <fieldset class="fieldset">
               <legend class="fieldset-legend">Setup code</legend>
