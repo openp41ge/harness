@@ -7,7 +7,7 @@
 // (…/approvals), its set (…/set) and each of its tool servers (…/tools/<server>).
 import { html } from "lit";
 import { Page, api } from "./base.js";
-import { ColumnPage, badge, block, group, item, muted, opener, table, when } from "./parts.js";
+import { ColumnPage, badge, block, field, group, item, muted, opener, table, when } from "./parts.js";
 import "./runs.js";
 
 class Agents extends ColumnPage {
@@ -65,7 +65,7 @@ function levels(overview, [setName, agentId, sub, item]) {
   return columns;
 }
 
-const row = (label, value) => html`<div class="text-sm font-semibold mt-4">${label}</div><div class="text-sm">${value}</div>`;
+const row = field;
 
 /** What the record leaves out, in words. */
 function notKept(keep) {

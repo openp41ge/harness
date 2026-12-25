@@ -119,6 +119,9 @@ export const item = (hash, chosen, main, sub = "", end = "") => html`
 export const opener = (label, hash, open) =>
   html`<a class="btn btn-sm ${open ? "btn-primary" : ""}" href="#${hash}">${label}</a>`;
 
+/** A labelled section of a page: its title, then what it says. */
+export const field = (label, value) => html`<div class="text-sm font-semibold mt-4">${label}</div><div class="text-sm">${value}</div>`;
+
 /** A heading among a column's rows. */
 export const group = (title) => html`<div class="px-3 pt-4 pb-1 text-xs font-semibold text-base-content/60">${title}</div>`;
 
