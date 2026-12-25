@@ -61,7 +61,8 @@ reviewer and each tool's kind cover them when it runs.
 
 ## The package
 
-- **npm first** (the user's choice, 2026-12-25): one package holding the schemas and a CLI,
+- **npm first** (the user's choice, 2026-12-25): `@openp41ge/harness-compat-test-utils` (the
+  user's name for it, 2026-12-25), one package holding the schemas and a CLI,
   `check manifests <files>` and `check tool-server <manifest> <image> [--examples <file>]`. The tool
   server check needs Docker where it runs.
 - **The schemas at a stable address** too, on the website, for editors and other languages.
@@ -75,7 +76,6 @@ reviewer and each tool's kind cover them when it runs.
 
 ## Open questions
 
-- The package's name (perhaps `@openp41ge/harness-check`).
 - GitHub Actions has no credits on the account the user's other repos use: publishing from it waits
   on that, or on openp41ge's own organisation having them.
 
