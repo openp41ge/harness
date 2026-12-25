@@ -95,7 +95,7 @@ function agentPanel(overview, set, agent, base, sub) {
     })}</div>` : "None.")}
     ${row("Policies", html`<ul class="list-disc ml-5">${policies.map((p) => html`<li>${p.id} (${p.severity}${p.base ? ", every agent" : ""})</li>`)}</ul>`)}
     ${row("Schedule", agent.schedule ? html`<code>${agent.schedule.cron}</code>, ${set.timezone}${block(agent.schedule.message)}` : "None: it doesn't run.")}
-    ${row("Limits", `${agent.max_steps} steps a message; waits ${agent.idle_seconds} seconds for a follow-up.`)}
+    ${row("Limits", `${agent.max_steps} steps a run; it ends once the agent answers.`)}
     ${row("Its record goes to", agent.record_to)}
     ${row("Runs", agent.one_at_a_time ? "One at a time: another is refused while one is live." : "Several may run at once.")}
     ${row("Kept in its record", notKept(agent.keep))}

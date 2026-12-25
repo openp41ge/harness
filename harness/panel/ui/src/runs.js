@@ -148,12 +148,11 @@ function conversation(events, setName, pending) {
 }
 
 class Run extends Page {
-  static properties = { set: {}, run: {}, inPanel: {}, sendError: { state: true } };
+  static properties = { set: {}, run: {}, inPanel: {} };
 
   constructor() {
     super();
     this.inPanel = false;
-    this.sendError = "";
   }
 
   async load() {
@@ -163,23 +162,8 @@ class Run extends Page {
 
   refreshEvery() { return this.data?.live ? 3000 : 0; }
 
-  // Don't redraw under someone typing a follow-up.
-  paused() { return !!this.querySelector("textarea")?.value; }
-
-  async send(event) {
-    event.preventDefault();
-    const form = event.target;
-    try {
-      await api(`/api/sets/${this.set}/runs/${this.run}/messages`, "POST", { message: form.message.value });
-      form.reset();
-      this.sendError = "";
-      this.refresh();
-    } catch (caught) {
-      this.sendError = caught.message;
-    }
-  }
-
-  view({ run, events, live, pending }) {
+  // (Nothing to send it: a run comes from its trigger, never a prompt; the user's choice, 2026-12-25.)
+  view({ run, events, pending }) {
     const c = run.counts;
     return html`
       ${this.inPanel
@@ -190,13 +174,7 @@ class Run extends Page {
       ${alertBox(run.error)}
       <div class="card bg-base-100 shadow-sm my-4"><div class="card-body py-3">
         ${conversation(events, this.set, pending)}
-      </div></div>
-      ${live ? html`
-        <form class="card bg-base-100 shadow-sm" @submit=${(event) => this.send(event)}><div class="card-body">
-          <textarea class="textarea w-full h-28" name="message" placeholder="A follow-up message to the same agent" required></textarea>
-          ${alertBox(this.sendError)}
-          <div><button class="btn btn-primary" type="submit">Send</button></div>
-        </div></form>` : ""}`;
+      </div></div>`;
   }
 }
 customElements.define("harness-run", Run);

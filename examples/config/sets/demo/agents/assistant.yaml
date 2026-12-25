@@ -7,4 +7,3 @@ tools: [demo]
 record_to: demo.record
 policies: [reconnaissance]
 max_steps: 8
-idle_seconds: 300

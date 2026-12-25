@@ -50,6 +50,7 @@ spec:
   pull_secret: registry      # the set's credential it's pulled with: {"username": ..., "password": ...}
   tools: {read_entries: read, record: record}
   credentials: [logs-reader]
+  healthcheck: {path: /health}   # answers 2xx once it's ready; timeout_seconds if not 60
 ---
 apiVersion: harness.openp41ge.dev/v1
 kind: Agent
@@ -80,6 +81,15 @@ always apply, and every container is made from the manager's templates, so it ca
 beyond the set. The admin token can do all of it; the manager makes it the first time it starts
 (`$HARNESS_HOME/api/admin-token`), and the deployment reads it over ssh, so nobody places it. Wrong
 tokens are slowed down, as wrong passwords are, and every change is logged without values.
+
+### Runs come from triggers
+
+Nobody prompts an agent (the user's choice, 2026-12-25: the harness is for automation, and prompts
+get in its way). An agent runs when its trigger fires, with the trigger's message, and nothing
+starts before then: applying a set starts no container. A run starts the agent's tool servers that
+aren't running, waits for each one's healthcheck (an HTTP GET on its port, answered 2xx; every tool
+server's config gives one), then starts the agent's own container, which goes once it has answered.
+Tool servers stay up for the next run, until their config changes or they leave the config.
 
 ### Records are the business's
 

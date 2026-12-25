@@ -38,7 +38,7 @@ def write_set(root: Path, name: str, tools: str = "", agents: dict[str, str] | N
         (folder / "agents" / f"{agent_id}.yaml").write_text(text)
 
 
-TOOLS = "image: harness:dev\ntools:\n  search: read\ncredentials: [key]\n"
+TOOLS = "image: harness:dev\ntools:\n  search: read\ncredentials: [key]\nhealthcheck: {path: /health}\n"
 
 
 def test_an_agent_cant_name_another_sets_tool_server(tmp_path):
@@ -123,8 +123,26 @@ def test_one_run_at_a_time_is_on_unless_an_agent_says_not():
 def test_a_tool_server_has_no_way_out_unless_its_config_says_so():
     loaded = config.load(EXAMPLE, POLICIES)
     set_ = loaded.sets["demo"]
-    base = {"image": "harness:dev", "tools": {"now": "read"}}
+    base = {"image": "harness:dev", "tools": {"now": "read"}, "healthcheck": {"path": "/health"}}
     assert not config.parse_tool_server(set_, "t", base).egress
     assert config.parse_tool_server(set_, "t", {**base, "egress": True}).egress
     with pytest.raises(ConfigError):
         config.parse_tool_server(set_, "t", {**base, "egress": "google.com"})
+
+
+def test_every_tool_server_gives_a_healthcheck():
+    set_ = config.load(EXAMPLE, POLICIES).sets["demo"]
+    base = {"image": "harness:dev", "tools": {"now": "read"}}
+    with pytest.raises(ConfigError, match="give it a healthcheck"):
+        config.parse_tool_server(set_, "t", base)
+    check = config.parse_tool_server(set_, "t", {**base, "healthcheck": {"path": "/ready", "timeout_seconds": 120}}).healthcheck
+    assert (check.path, check.timeout_seconds) == ("/ready", 120)
+    for wrong in ({"path": "ready"}, {"path": "/x", "timeout_seconds": 0}, {"path": "/x", "port": 9}, "/health"):
+        with pytest.raises(ConfigError, match="healthcheck"):
+            config.parse_tool_server(set_, "t", {**base, "healthcheck": wrong})
+
+
+def test_an_agent_has_no_idle_time_as_no_one_prompts_it():
+    loaded = config.load(EXAMPLE, POLICIES)
+    with pytest.raises(ConfigError, match="leave out idle_seconds"):
+        config.parse_agent(loaded.policies, loaded.sets["demo"], "a", {"instructions": "x", "tools": ["demo"], "record_to": "demo.record", "idle_seconds": 300})

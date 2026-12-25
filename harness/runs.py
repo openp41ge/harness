@@ -1,5 +1,6 @@
-"""Runs: an agent started in its own sealed container, for a message from the panel or on its
-schedule, and everything it does passing through here.
+"""Runs: an agent started in its own sealed container by a trigger (its schedule), and everything it
+does passing through here. Nobody prompts an agent (the user's choice, 2026-12-25: the harness is
+for automation, and prompts get in its way): its trigger's message is its only one.
 
 The agent's container has no network. Its only way out is a Unix socket in a folder of its own,
 speaking JSON lines. The manager keeps the conversation itself, so the record can't be forged
@@ -8,8 +9,9 @@ model actually made, and say it's done. Each tool call is reviewed against the a
 before it runs, and a high-severity flag holds it until the user approves (the user's choice,
 2026-12-23).
 
-A container stays for follow-up messages until it's been idle for the agent's idle_seconds, then
-it's thrown away, like GitLab Runner's autoscaled jobs (the user's idea, 2026-12-23).
+Containers start only when a trigger needs them (the user's choice, 2026-12-25): the agent's tool
+servers first, each waited for until its healthcheck answers, then the agent's own, thrown away
+once it answers, like GitLab Runner's autoscaled jobs (the user's idea, 2026-12-23).
 
 The harness keeps nothing of a run (the user's rule, 2026-12-24): each event, as the agent's keep
 setting leaves it, is handed to the tool its agent names (record_to) before the run goes on, by
@@ -136,7 +138,7 @@ class RunEngine:
         self.holds: dict[str, tuple[dict[str, Any], asyncio.Future]] = {}
         self.tasks: set[asyncio.Task] = set()
 
-    # MARK: Starting and following up
+    # MARK: Starting
 
     async def start(self, set_name: str, agent_id: str, message: str, trigger: str) -> dict[str, Any]:
         if not message.strip():
@@ -147,7 +149,7 @@ class RunEngine:
             # Checked and the run added with no await between, so two starts can't both pass.
             running = next((run_id for run_id, live in self.live.items() if live.set.name == set_name and live.agent.id == agent_id), None)
             if running:
-                raise RunError(f"{agent.name} is already running (run {running}): send that run a follow-up instead, or wait for it to end.")
+                raise RunError(f"{agent.name} is already running (run {running}): wait for it to end.")
         meta = self.memory.new_run(set_name, agent_id, trigger, message)
         live = LiveRun(meta, agent, config.sets[set_name], config.policies_for(agent), self.model, self.model_name)
         live.inbox.put_nowait(message)
@@ -156,14 +158,6 @@ class RunEngine:
         self.tasks.add(task)
         task.add_done_callback(self.tasks.discard)
         return meta
-
-    def follow_up(self, set_name: str, run_id: str, message: str) -> None:
-        live = self.live.get(run_id)
-        if not live or live.set.name != set_name or live.done.is_set():
-            raise RunError("That run has ended. Start a new one.")
-        if not message.strip():
-            raise RunError("Give the agent a message.")
-        live.inbox.put_nowait(message)
 
     def decide(self, set_name: str, approval_id: str, approve: bool, by: str) -> None:
         held = self.holds.get(approval_id)
@@ -216,15 +210,14 @@ class RunEngine:
         for server_name in live.agent.tools:
             server = live.set.tool_servers[server_name]
             host = await asyncio.to_thread(self.launcher.ensure_tool_server, server)
-            listed = None
-            for attempt in range(30):  # a tool server that has just started needs a moment
-                try:
-                    listed = await self.tools.list_tools(host, TOOL_PORT)
-                    break
-                except Exception:
-                    await asyncio.sleep(1)
-            if listed is None:
-                raise RunError(f"Tool server {server_name} didn't answer.")
+            # Ready when its healthcheck says so (its config's), and not before.
+            check = server.healthcheck
+            if check is None or not await self.tools.healthy(host, TOOL_PORT, check.path, check.timeout_seconds):
+                raise RunError(f"Tool server {server_name} wasn't healthy within {check.timeout_seconds if check else 0} seconds (GET {check.path if check else '?'}).")
+            try:
+                listed = await self.tools.list_tools(host, TOOL_PORT)
+            except Exception as error:
+                raise RunError(f"Tool server {server_name} is healthy but didn't list its tools: {error}") from None
             for tool in listed:
                 if f"{server.name}.{tool['name']}" == live.agent.record_to and server.tools.get(tool["name"]) == "record":
                     live.recorder = (host, tool["name"])
@@ -342,12 +335,11 @@ class RunEngine:
         return {"error": "Unknown request."}
 
     async def _next(self, live: LiveRun) -> dict[str, Any]:
-        """The next message for the agent, or stop once it's been idle long enough."""
+        """The trigger's message for the agent, or stop once it's answered it."""
         if live.answered:
-            self._save(live, status="idle")
-        timeout = live.agent.idle_seconds if live.answered else 5
+            return {"stop": True}
         try:
-            message = await asyncio.wait_for(live.inbox.get(), timeout=max(timeout, 0.01))
+            message = await asyncio.wait_for(live.inbox.get(), timeout=5)
         except asyncio.TimeoutError:
             return {"stop": True}
         live.task, live.steps, live.stopped_at_limit, live.last_content = message, 0, False, ""

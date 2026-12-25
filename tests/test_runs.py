@@ -74,6 +74,10 @@ class FakeTools:
         self.recorded = []
         self.record_fails_at = None  # the seq the recorder refuses, if any
 
+    async def healthy(self, host, port, path, timeout_seconds):
+        self.checked = (host, path, timeout_seconds)
+        return getattr(self, "health", True)
+
     async def list_tools(self, host, port):
         schema = {"type": "object"}
         # `secret` isn't in the config, so it must never be offered.
@@ -94,7 +98,7 @@ def setup():
     folder = Path(tempfile.mkdtemp(dir="/tmp"))  # short, for Unix socket paths
     shutil.copytree(ROOT / "examples" / "config", folder / "config")
     agent_file = folder / "config" / "sets" / "demo" / "agents" / "assistant.yaml"
-    agent_file.write_text(agent_file.read_text().replace("idle_seconds: 300", "idle_seconds: 1").replace("max_steps: 8", "max_steps: 3"))
+    agent_file.write_text(agent_file.read_text().replace("max_steps: 8", "max_steps: 3"))
     (folder / "run").mkdir()
     yield folder
     shutil.rmtree(folder, ignore_errors=True)
@@ -209,20 +213,26 @@ async def test_the_step_limit_stops_a_loop(setup):
     assert "limit of 3 steps" in next(event for event in events if event["type"] == "reply")["content"]
 
 
-async def test_a_follow_up_reuses_the_same_container(setup):
+async def test_a_run_ends_once_the_agent_answers(setup):
     adapter = FakeAdapter([{"content": "First."}, {"content": "Second."}])
     engine, tools = engine_for(setup, adapter)
     meta = await engine.start("demo", "assistant", "One", "test")
-    for _ in range(100):
-        if engine.memory.run("demo", meta["id"])["status"] == "idle":
-            break
-        await asyncio.sleep(0.02)
-    engine.follow_up("demo", meta["id"], "Two")
     run, events = await finished(engine, meta)
-    assert [event["content"] for event in events if event["type"] == "reply"] == ["First.", "Second."]
-    assert len(engine.launcher.started) == 1
-    with pytest.raises(RunError):
-        engine.follow_up("demo", meta["id"], "Three")  # thrown away once idle
+    assert run["status"] == "finished"
+    assert [event["content"] for event in events if event["type"] == "reply"] == ["First."]
+    assert not hasattr(engine, "follow_up")
+
+
+async def test_an_agent_waits_for_its_tool_servers_healthcheck(setup):
+    engine, tools = engine_for(setup, FakeAdapter([{"content": "Hi."}]))
+    meta = await engine.start("demo", "assistant", "One", "test")
+    run, events = await finished(engine, meta)
+    assert tools.checked == ("demo-host", "/health", 60) and run["status"] == "finished"
+    tools.health = False
+    meta = await engine.start("demo", "assistant", "Two", "test")
+    run, events = await finished(engine, meta)
+    assert run["status"] == "failed" and "wasn't healthy within 60 seconds (GET /health)" in run["error"]
+    assert meta["id"] not in engine.launcher.started  # the agent never started
 
 
 async def test_an_action_whose_record_cant_be_handed_over_never_runs(setup):

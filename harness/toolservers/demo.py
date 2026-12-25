@@ -17,6 +17,14 @@ notes: list[tuple[str, str]] = []
 records: deque = deque(maxlen=1000)
 
 
+@server.custom_route("/health", methods=["GET"], include_in_schema=False)
+async def health(request):
+    """Its healthcheck: up as soon as it answers, as it holds nothing to wait for."""
+    from starlette.responses import PlainTextResponse
+
+    return PlainTextResponse("ok")
+
+
 @server.tool()
 def now(timezone: str = "Europe/London") -> str:
     """The current date and time in a time zone, such as Europe/London."""

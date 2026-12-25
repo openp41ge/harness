@@ -83,6 +83,15 @@ class ToolServer:
     # 2026-12-25: each project's CI publishes its image, which the harness pulls by digest). Without
     # one, the image is one on the host already (built there, or the harness's own).
     pull_secret: str = ""
+    # How the manager knows it's ready: an HTTP GET on its port answered 2xx, waited for before an
+    # agent that needs it starts its work (the user's choice, 2026-12-25: every tool server gives one).
+    healthcheck: "HealthCheck | None" = None
+
+
+@dataclass(frozen=True)
+class HealthCheck:
+    path: str
+    timeout_seconds: int = 60
 
 
 # An image pulled from a registry is named by its digest, so what runs is exactly what was applied:
@@ -127,7 +136,6 @@ class Agent:
     policies: tuple[str, ...]  # the extras; base policies always apply
     schedule: Schedule | None
     max_steps: int
-    idle_seconds: int
     keep: Keep = Keep()
     # Tools whose older results leave the model's context once a newer one comes, so a long
     # read in batches stays within it ("server.tool").
@@ -245,7 +253,22 @@ def parse_tool_server(set_: CredentialSet, name: str, data: Any) -> ToolServer:
         raise ConfigError(f"Tool server {name}: pull_secret names {pull_secret!r}, which {set_.name} doesn't hold.")
     if (pull_secret or "@" in image) and not DIGEST.match(image):
         raise ConfigError(f"Tool server {name}: an image pulled from a registry is named by its digest, as name@sha256:<64 hex digits>.")
-    return ToolServer(set_.name, name, image, _strings(data.get("command"), f"Tool server {name}: command"), dict(tools), credentials, dict(env), egress, pull_secret)
+    return ToolServer(set_.name, name, image, _strings(data.get("command"), f"Tool server {name}: command"), dict(tools), credentials, dict(env), egress, pull_secret,
+                      parse_healthcheck(name, data.get("healthcheck")))
+
+
+def parse_healthcheck(name: str, data: Any) -> HealthCheck:
+    if data is None:
+        raise ConfigError(f"Tool server {name}: give it a healthcheck, {{path: /health}}: the path on its port that answers 2xx once it's ready, which the manager waits for before an agent starts its work.")
+    if not isinstance(data, dict) or set(data) - {"path", "timeout_seconds"}:
+        raise ConfigError(f"Tool server {name}: healthcheck holds path, and timeout_seconds if not 60.")
+    path = data.get("path")
+    if not isinstance(path, str) or not re.match(r"^/[A-Za-z0-9._~/-]*$", path):
+        raise ConfigError(f"Tool server {name}: healthcheck.path must be a path, such as /health.")
+    timeout = data.get("timeout_seconds", 60)
+    if not isinstance(timeout, int) or isinstance(timeout, bool) or not 1 <= timeout <= 600:
+        raise ConfigError(f"Tool server {name}: healthcheck.timeout_seconds must be 1 to 600.")
+    return HealthCheck(path, timeout)
 
 
 def parse_agent(policies: dict[str, Policy], set_: CredentialSet, agent_id: str, data: Any) -> Agent:
@@ -296,12 +319,12 @@ def parse_agent(policies: dict[str, Policy], set_: CredentialSet, agent_id: str,
     if not isinstance(one_at_a_time, bool):
         raise ConfigError(f"Agent {agent_id}: one_at_a_time must be true or false.")
     max_steps = data.get("max_steps", 12)
-    idle_seconds = data.get("idle_seconds", 300)
     if not isinstance(max_steps, int) or not 1 <= max_steps <= 200:
         raise ConfigError(f"Agent {agent_id}: max_steps must be 1 to 200.")
-    if not isinstance(idle_seconds, int) or not 0 <= idle_seconds <= 3600:
-        raise ConfigError(f"Agent {agent_id}: idle_seconds must be 0 to 3600.")
-    return Agent(set_.name, agent_id, name, instructions, tools, extra, schedule, max_steps, idle_seconds, keep, latest_only, record_to, one_at_a_time)
+    if "idle_seconds" in data:
+        # (A run ends once the agent answers: no one prompts it, so nothing's waited for.)
+        raise ConfigError(f"Agent {agent_id}: leave out idle_seconds: a run ends once the agent answers, as no follow-up comes.")
+    return Agent(set_.name, agent_id, name, instructions, tools, extra, schedule, max_steps, keep, latest_only, record_to, one_at_a_time)
 
 
 def _tool_ref(set_: CredentialSet, agent_id: str, tool_servers: tuple[str, ...], ref: str, what: str) -> None:

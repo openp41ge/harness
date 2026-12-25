@@ -60,10 +60,6 @@ class Settings:
         self.linger_seconds = int(env.get("HARNESS_LINGER_SECONDS", "600"))
 
 
-class MessageBody(BaseModel):
-    message: str = Field(min_length=1, max_length=20_000)
-
-
 class DecisionBody(BaseModel):
     approve: bool
     by: str = Field(default="panel", max_length=80)
@@ -156,13 +152,14 @@ def create_app(settings: Settings, engine: RunEngine | None = None, client: http
                     "name": s.name, "description": s.description, "timezone": s.timezone, "yaml": text("sets", s.name, "set.yaml"),
                     "tool_servers": [
                         {"name": t.name, "image": t.image, "tools": t.tools, "egress": t.egress, "credentials": t.credentials,
+                         "healthcheck": {"path": t.healthcheck.path, "timeout_seconds": t.healthcheck.timeout_seconds} if t.healthcheck else None,
                          "yaml": text("sets", s.name, "tools", f"{t.name}.yaml")}
                         for t in s.tool_servers.values()
                     ],
                     "agents": [
                         {
                             "id": a.id, "name": a.name, "instructions": a.instructions, "tools": a.tools,
-                            "policies": a.policies, "max_steps": a.max_steps, "idle_seconds": a.idle_seconds,
+                            "policies": a.policies, "max_steps": a.max_steps,
                             "keep": a.keep.as_dict(), "latest_only": a.latest_only, "record_to": a.record_to, "one_at_a_time": a.one_at_a_time,
                             "schedule": {"cron": a.schedule.cron, "message": a.schedule.message} if a.schedule else None,
                             "yaml": text("sets", s.name, "agents", f"{a.id}.yaml"),
@@ -174,20 +171,8 @@ def create_app(settings: Settings, engine: RunEngine | None = None, client: http
             ],
         }
 
-    @app.post("/api/sets/{set_name}/agents/{agent_id}/runs", dependencies=[Depends(authorised)])
-    async def start_run(set_name: str, agent_id: str, body: MessageBody) -> dict[str, Any]:
-        try:
-            return await run_engine().start(set_name, agent_id, body.message, "panel")
-        except (ConfigError, RunError) as error:
-            raise problem(error) from None
-
-    @app.post("/api/sets/{set_name}/runs/{run_id}/messages", dependencies=[Depends(authorised)])
-    def follow_up(set_name: str, run_id: str, body: MessageBody) -> dict[str, Any]:
-        try:
-            run_engine().follow_up(set_name, run_id, body.message)
-        except RunError as error:
-            raise problem(error) from None
-        return {"sent": True}
+    # Nothing here starts a run or sends one a message: runs come only from triggers (the user's
+    # choice, 2026-12-25: automation, never prompts).
 
     @app.get("/api/runs", dependencies=[Depends(authorised)])
     def runs() -> dict[str, Any]:

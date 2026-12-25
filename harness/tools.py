@@ -14,6 +14,25 @@ class ToolError(RuntimeError):
 
 
 class MCPTools:
+    async def healthy(self, host: str, port: int, path: str, timeout_seconds: int) -> bool:
+        """Whether its healthcheck answers 2xx within the time, asked once a second."""
+        import asyncio
+        import time
+
+        import httpx
+
+        until = time.monotonic() + timeout_seconds
+        async with httpx.AsyncClient(timeout=5) as http:
+            while True:
+                try:
+                    if (await http.get(f"http://{host}:{port}{path}")).is_success:
+                        return True
+                except httpx.HTTPError:
+                    pass
+                if time.monotonic() >= until:
+                    return False
+                await asyncio.sleep(1)
+
     async def list_tools(self, host: str, port: int) -> list[dict[str, Any]]:
         async with self._session(host, port) as session:
             result = await session.list_tools()

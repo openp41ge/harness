@@ -35,6 +35,7 @@ spec:
   pull_secret: registry
   tools: {{read_entries: read, record: record}}
   credentials: [logs-reader]
+  healthcheck: {{path: /health}}
 ---
 apiVersion: harness.openp41ge.dev/v1
 kind: Agent
