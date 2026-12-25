@@ -2,13 +2,12 @@
 // and never changes it (the user's choice, 2026-12-24): agents are YAML in the deployment's own
 // repo, submitted with deploy/submit.sh.
 //
-// An agent opens in a drawer (#agents/<set>/<agent>), and what's about it opens in drawers over that
+// An agent opens in a column (#agents/<set>/<agent>), and what's about it in columns after that
 // one: its YAML as submitted (…/yaml), its runs (…/runs, and one run at …/runs/<id>), its approvals
 // (…/approvals), its set (…/set) and each of its tool servers (…/tools/<server>).
 import { html } from "lit";
 import { Page, api } from "./base.js";
-import { ColumnPage, badge, block, group, item, muted, table, when } from "./parts.js";
-import { opener } from "./stack.js";
+import { ColumnPage, badge, block, group, item, muted, opener, table, when } from "./parts.js";
 import "./runs.js";
 
 class Agents extends ColumnPage {
@@ -34,36 +33,36 @@ class Agents extends ColumnPage {
 }
 customElements.define("harness-agents", Agents);
 
-/** The panels the address opens, bottom first. */
+/** The columns the address opens after the list, first to last. */
 function levels(overview, [setName, agentId, sub, item]) {
   const set = overview.sets.find((s) => s.name === setName);
   const agent = set?.agents.find((a) => a.id === agentId);
   if (!agent) return [];
   const base = `agents/${set.name}/${agent.id}`;
-  const stack = [{ hash: base, title: agent.name, body: agentPanel(overview, set, agent, base, sub) }];
+  const columns = [{ hash: base, title: agent.name, width: "w-[36rem]", body: agentPanel(overview, set, agent, base, sub) }];
   switch (sub) {
     case "yaml":
-      stack.push({ hash: `${base}/yaml`, title: `${agent.id}.yaml`, body: yamlPanel(agent.yaml, `sets/${set.name}/agents/${agent.id}.yaml`) });
+      columns.push({ hash: `${base}/yaml`, title: `${agent.id}.yaml`, width: "w-[40rem]", body: yamlPanel(agent.yaml, `sets/${set.name}/agents/${agent.id}.yaml`) });
       break;
     case "set":
-      stack.push({ hash: `${base}/set`, title: `${set.name}/set.yaml`, body: yamlPanel(set.yaml, `sets/${set.name}/set.yaml`) });
+      columns.push({ hash: `${base}/set`, title: `${set.name}/set.yaml`, width: "w-[40rem]", body: yamlPanel(set.yaml, `sets/${set.name}/set.yaml`) });
       break;
     case "runs":
-      stack.push({ hash: `${base}/runs`, title: `Runs of ${agent.name}`,
+      columns.push({ hash: `${base}/runs`, title: `Runs of ${agent.name}`, width: "w-96",
         body: html`<harness-agent-runs .set=${set.name} .agent=${agent.id} .base=${`${base}/runs`} .open=${item || ""}></harness-agent-runs>` });
-      if (item) stack.push({ hash: `${base}/runs/${item}`, title: "Run", body: html`<harness-run .set=${set.name} .run=${item} .inPanel=${true}></harness-run>` });
+      if (item) columns.push({ hash: `${base}/runs/${item}`, title: "Run", width: "w-[56rem]", body: html`<harness-run .set=${set.name} .run=${item} .inPanel=${true}></harness-run>` });
       break;
     case "approvals":
-      stack.push({ hash: `${base}/approvals`, title: `Approvals for ${agent.name}`,
+      columns.push({ hash: `${base}/approvals`, title: `Approvals for ${agent.name}`, width: "w-[36rem]",
         body: html`<harness-agent-approvals .set=${set.name} .agent=${agent.id} .base=${base}></harness-agent-approvals>` });
       break;
     case "tools": {
       const server = set.tool_servers.find((t) => t.name === item);
-      if (server) stack.push({ hash: `${base}/tools/${server.name}`, title: `Tool server ${server.name}`, body: toolPanel(set, server) });
+      if (server) columns.push({ hash: `${base}/tools/${server.name}`, title: `Tool server ${server.name}`, width: "w-[36rem]", body: toolPanel(set, server) });
       break;
     }
   }
-  return stack;
+  return columns;
 }
 
 const row = (label, value) => html`<div class="text-sm font-semibold mt-4">${label}</div><div class="text-sm">${value}</div>`;
@@ -116,7 +115,7 @@ function toolPanel(set, server) {
     ${row(`${server.name}.yaml`, html`${muted(`sets/${set.name}/tools/${server.name}.yaml, as submitted.`)}${block(server.yaml)}`)}`;
 }
 
-// The agent's runs, newest first; one opens in a panel over this one.
+// The agent's runs, newest first; one opens in the next column.
 class AgentRuns extends Page {
   static properties = { set: {}, agent: {}, base: {}, open: {} };
 
@@ -126,13 +125,8 @@ class AgentRuns extends Page {
   view({ runs }) {
     const mine = runs.filter((run) => run.set === this.set && run.agent === this.agent);
     if (!mine.length) return muted("None going on or just ended. Its record is kept by its business, not here.");
-    return table(["Started", "Trigger", "Status", "Actions"], mine.map((run) => html`
-      <tr class="hover:bg-base-200 cursor-pointer ${run.id === this.open ? "bg-base-200" : ""}" @click=${() => { location.hash = `${this.base}/${run.id}`; }}>
-        <td class="whitespace-nowrap">${when(run.started)}</td>
-        <td>${run.trigger}</td>
-        <td>${badge(run.status)}</td>
-        <td class="text-xs whitespace-nowrap">${run.counts.tool_calls} tools, ${run.counts.held} held, ${run.counts.flagged} flagged</td>
-      </tr>`));
+    return mine.map((run) => item(`${this.base}/${run.id}`, run.id === this.open, when(run.started),
+      `${run.trigger} · ${run.counts.tool_calls} tools, ${run.counts.held} held, ${run.counts.flagged} flagged`, badge(run.status)));
   }
 }
 customElements.define("harness-agent-runs", AgentRuns);

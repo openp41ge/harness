@@ -1,4 +1,4 @@
-// The policies the reviewer checks actions against, in a column; one opens in a drawer
+// The policies the reviewer checks actions against, in a column; one opens in the next column
 // (#policies/<id>).
 import { html } from "lit";
 import { api } from "./base.js";
@@ -17,7 +17,7 @@ class Policies extends ColumnPage {
 
   levels({ policies }) {
     const policy = policies.find((p) => p.id === this.path[0]);
-    return policy ? [{ hash: `policies/${policy.id}`, title: policy.id, body: html`
+    return policy ? [{ hash: `policies/${policy.id}`, title: policy.id, width: "w-[40rem]", body: html`
       <div class="flex flex-wrap items-center gap-3">
         ${badge(policy.severity, policy.severity === "high" ? "hold" : "flag")}
         <span class="text-sm text-base-content/60">Version ${policy.version}. Reviews ${policy.applies_to.join(", ")}.

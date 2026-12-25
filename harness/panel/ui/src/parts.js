@@ -1,5 +1,6 @@
 // Small pieces several views use.
 import { html } from "lit";
+import { repeat } from "lit/directives/repeat.js";
 import { Light, Page, alertBox, api, changed } from "./base.js";
 
 export const when = (iso) => (iso ? new Date(iso).toLocaleString() : "");
@@ -75,14 +76,32 @@ class Decide extends Light {
 customElements.define("harness-decide", Decide);
 
 // Columns, as on SmartDoc's and SmartSpec's home (the user's choice, 2026-12-25): choosing a row
-// in one slides in the next to its right, and choosing in the last opens a drawer (stack.js).
+// or a button in one slides in the next column to its right, and the row of them scrolls sideways
+// to show it. A list is a narrow column; a page (a run, an agent, a file) a wider one, as wide as
+// its content needs. There are no drawers (the user's choice, 2026-12-25): every level is a column.
 
-/** A column: a title along its top, and its rows scrolling under it. */
+const listTitle = "px-5 pt-5 pb-2 text-xs font-semibold uppercase tracking-wide text-base-content/60";
+
+/** A column of rows: a title along its top, and its rows scrolling under it. */
 export const column = (title, body, note = "", classes = "w-96") => html`
   <section class="${classes} shrink-0 h-full flex flex-col border-r border-base-300 bg-base-100" aria-label=${title}>
-    <h2 class="px-5 pt-5 pb-2 text-xs font-semibold uppercase tracking-wide text-base-content/60">${title}</h2>
+    <h2 class=${listTitle}>${title}</h2>
     ${note ? html`<div class="px-5 pb-3 text-xs text-base-content/60">${note}</div>` : ""}
     <div class="flex-1 min-h-0 overflow-y-auto px-2 pb-6">${body}</div>
+  </section>`;
+
+/**
+ * A level's column: { hash, title, body, width }, width a class written out in full (Tailwind
+ * keeps only those), wide for a page. Closing it goes back to `back`, the address of the one before.
+ */
+export const pageColumn = (level, back) => html`
+  <section class="${level.width ?? "w-[40rem]"} max-w-[92vw] shrink-0 h-full flex flex-col border-r border-base-300 bg-base-100 harness-column-in"
+    aria-label=${level.title}>
+    <div class="flex items-center gap-2 px-5 pt-4 pb-2">
+      <h2 class="flex-1 truncate text-sm font-semibold">${level.title}</h2>
+      <a class="btn btn-xs btn-circle btn-ghost" href="#${back}" aria-label="Close" title="Close">✕</a>
+    </div>
+    <div class="flex-1 min-h-0 overflow-y-auto px-5 pb-8">${level.body}</div>
   </section>`;
 
 /** A row in a column, marked while what it opens is open. */
@@ -96,16 +115,39 @@ export const item = (hash, chosen, main, sub = "", end = "") => html`
     ${end}
   </a>`;
 
+/** A button in a page that opens the next column, marked while it's open. */
+export const opener = (label, hash, open) =>
+  html`<a class="btn btn-sm ${open ? "btn-primary" : ""}" href="#${hash}">${label}</a>`;
+
 /** A heading among a column's rows. */
 export const group = (title) => html`<div class="px-3 pt-4 pb-1 text-xs font-semibold text-base-content/60">${title}</div>`;
 
-/** A section's column, and the drawers its rows open. Each says its title, rows and drawers. */
+/**
+ * A section's column of rows, and the columns its rows open (levels(), first to last). The row of
+ * columns scrolls to show the last when the address changes, and Escape closes the last.
+ */
 export class ColumnPage extends Page {
   static properties = { path: {} };
 
   constructor() {
     super();
     this.path = [];
+    this.shown = [];
+    this.scrolledTo = null;
+    this.onKey = (event) => {
+      if (event.key !== "Escape" || !this.shown.length || event.target.closest?.("input, textarea")) return;
+      location.hash = this.shown.length > 1 ? this.shown[this.shown.length - 2].hash : this.base();
+    };
+  }
+
+  connectedCallback() {
+    super.connectedCallback();
+    window.addEventListener("keydown", this.onKey);
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    window.removeEventListener("keydown", this.onKey);
   }
 
   title() { return ""; }
@@ -114,11 +156,21 @@ export class ColumnPage extends Page {
   rows() { return ""; }
   levels() { return []; }
 
+  updated() {
+    // Once a new address's columns are drawn, bring the last into view.
+    const key = this.path.join("/");
+    if (!this.data || key === this.scrolledTo) return;
+    this.scrolledTo = key;
+    const row = this.closest("main");
+    requestAnimationFrame(() => row?.scrollTo({ left: row.scrollWidth, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }));
+  }
+
   render() {
     const body = this.data ? html`${alertBox(this.failure)}${this.rows(this.data)}`
       : this.failure ? alertBox(this.failure) : html`<span class="loading loading-spinner m-3"></span>`;
+    this.shown = this.data ? this.levels(this.data) : [];
     return html`
       ${column(this.title(), body, this.data ? this.note(this.data) : "", "w-96 harness-column-in")}
-      <harness-stack class="contents" base=${this.base()} .levels=${this.data ? this.levels(this.data) : []}></harness-stack>`;
+      ${repeat(this.shown, (level) => level.hash, (level, index) => pageColumn(level, index ? this.shown[index - 1].hash : this.base()))}`;
   }
 }

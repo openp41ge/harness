@@ -1,10 +1,9 @@
 // Actions held by a high-severity policy, waiting for someone to approve or refuse them, and those
-// decided lately, in a column. One opens in a drawer (#approvals/<set>/<approval>), and its run in
-// a drawer over that (…/run).
+// decided lately, in a column. One opens in the next column (#approvals/<set>/<approval>), and its
+// run in the one after (…/run).
 import { html } from "lit";
 import { api } from "./base.js";
-import { ColumnPage, badge, block, group, item, muted, verdictTable, when } from "./parts.js";
-import { opener } from "./stack.js";
+import { ColumnPage, badge, block, group, item, muted, opener, verdictTable, when } from "./parts.js";
 
 class Approvals extends ColumnPage {
   load() { return api("/api/approvals"); }
@@ -27,9 +26,9 @@ class Approvals extends ColumnPage {
     const approval = [...pending, ...recent].find((a) => a.set === setName && a.id === id);
     if (!approval) return [];
     const base = `approvals/${approval.set}/${approval.id}`;
-    const stack = [{ hash: base, title: `Held: ${approval.tool}`, body: approvalPanel(approval, base, sub) }];
-    if (sub === "run") stack.push({ hash: `${base}/run`, title: "Run", body: html`<harness-run .set=${approval.set} .run=${approval.run} .inPanel=${true}></harness-run>` });
-    return stack;
+    const columns = [{ hash: base, title: `Held: ${approval.tool}`, width: "w-[40rem]", body: approvalPanel(approval, base, sub) }];
+    if (sub === "run") columns.push({ hash: `${base}/run`, title: "Run", width: "w-[56rem]", body: html`<harness-run .set=${approval.set} .run=${approval.run} .inPanel=${true}></harness-run>` });
+    return columns;
   }
 }
 customElements.define("harness-approvals", Approvals);

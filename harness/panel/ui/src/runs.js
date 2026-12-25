@@ -1,5 +1,5 @@
-// The runs going on, and those ended in the last few minutes, in a column; one opens in a drawer
-// as a conversation (#runs/<set>/<run>). The harness keeps nothing of them after that (the user's
+// The runs going on, and those ended in the last few minutes, in a column; one opens in the next
+// column as a conversation (#runs/<set>/<run>). The harness keeps nothing of them after that (the user's
 // rule, 2026-12-24): each agent's record goes to its business (record_to).
 import { html } from "lit";
 import { Page, alertBox, api } from "./base.js";
@@ -20,7 +20,7 @@ class Runs extends ColumnPage {
 
   levels() {
     const [setName, runId] = this.path;
-    return setName && runId ? [{ hash: `runs/${setName}/${runId}`, title: "Run",
+    return setName && runId ? [{ hash: `runs/${setName}/${runId}`, title: "Run", width: "w-[56rem]",
       body: html`<harness-run .set=${setName} .run=${runId} .inPanel=${true}></harness-run>` }] : [];
   }
 }

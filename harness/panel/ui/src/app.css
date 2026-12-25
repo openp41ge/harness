@@ -7,30 +7,6 @@
   themes: light --default, dark --prefersdark;
 }
 
-/* Drawers (stack.js, the user's design, 2026-12-25): the top one is 80% of the window's width,
-   its parent 85%, and every level under that 90%, so each shows a strip to its left. One mask
-   covers the page under them all, and each drawer has only a small shadow of its own: those
-   further down, lying exactly under the one at 90%, have none, so shadows never pile up. */
-@keyframes harness-slide-in {
-  from { transform: translateX(100%); }
-}
-.harness-level {
-  width: 80vw;
-  box-shadow: -2px 0 10px rgb(0 0 0 / 0.22);
-  animation: harness-slide-in 180ms ease-out;
-  transition: width 180ms ease-out, transform 180ms ease-out;
-}
-.harness-level[data-above="1"] { width: 85vw; }
-.harness-level[data-above="2"] { width: 90vw; }
-.harness-level[data-above="3"] { width: 90vw; box-shadow: none; }
-/* Closing: the level slides back out to the right (after the rules above, so it wins). */
-.harness-level.harness-leaving {
-  transform: translateX(100%);
-  pointer-events: none;
-}
-.harness-backdrop { transition: opacity 180ms ease-out; }
-.harness-backdrop.harness-leaving { opacity: 0; }
-
 /* A column chosen in the one before it fades and slides in from the right, as on SmartDoc's and
    SmartSpec's home (the user's choice, 2026-12-25). */
 @keyframes harness-column-in {
@@ -39,5 +15,5 @@
 .harness-column-in { animation: harness-column-in 160ms ease-out; }
 
 @media (prefers-reduced-motion: reduce) {
-  .harness-level, .harness-column-in { animation: none; transition: none; }
+  .harness-column-in { animation: none; }
 }

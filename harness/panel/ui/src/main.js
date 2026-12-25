@@ -3,7 +3,6 @@ import { html } from "lit";
 import { keyed } from "lit/directives/keyed.js";
 import { Light, alertBox, api } from "./base.js";
 import { badge, column, item } from "./parts.js";
-import "./stack.js";
 import "./runs.js";
 import "./approvals.js";
 import "./agents.js";
@@ -12,9 +11,9 @@ import "./policies.js";
 const links = [["runs", "Runs"], ["approvals", "Approvals"], ["agents", "Agents"], ["policies", "Policies"]];
 
 // The panel is columns, as SmartDoc's and SmartSpec's home (the user's choice, 2026-12-25): the
-// first lists its sections, choosing one slides in its column, and choosing a row there opens a
-// drawer over them (stack.js). The first part of the address is the section; the rest says which
-// row is chosen and which drawers are open, so a drawer can be linked to and Back closes it.
+// first lists its sections, choosing one slides in its column, and choosing a row there slides in
+// the next (parts.js). The first part of the address is the section; the rest says which columns
+// are open, so each can be linked to and Back closes the last.
 const here = (view) => (links.some(([v]) => v === view) ? view : "runs");
 
 function route() {
