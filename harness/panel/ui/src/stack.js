@@ -1,10 +1,10 @@
-// Panels that open over the page from the right, each level on top of the one it was opened from
-// (the user's design, 2026-12-24). When a level opens, the ones under it move a little further
-// left, so a strip of each still shows. Clicking a level closes the levels opened from it,
-// clicking the page closes them all, and Escape closes the top one.
+// Drawers that slide out over the page from the right, each level on top of the one it was opened
+// from (the user's design, 2026-12-24, sized on 2026-12-25): the top one 80% of the window's width,
+// its parent 85%, and every level under that 90%, so a strip of each still shows. Clicking a level
+// closes the levels opened from it, clicking the page closes them all, and Escape closes the top one.
 //
-// How far a level moves is in app.css, by how many levels are over it (data-above): the panel's
-// content security policy allows no inline styles, so none is set here.
+// Each level's width is in app.css, by how many levels are over it (data-above, 0 to 3): the
+// panel's content security policy allows no inline styles, so none is set here.
 //
 // Each level has a hash, the address that shows it, so a level can be linked to and the browser's
 // Back goes down a level. Closing goes to the hash of the level below, or `base` for none.
@@ -66,20 +66,20 @@ class Stack extends Light {
     // children slide out.
     const staying = this.leaving ?? count;
     return html`
-      <div class="harness-backdrop fixed inset-0 z-40 bg-neutral/30 ${this.leaving === 0 ? "harness-leaving" : ""}" @click=${() => this.close(0)}></div>
+      <div class="harness-backdrop fixed inset-0 z-40 bg-black/40 ${this.leaving === 0 ? "harness-leaving" : ""}" @click=${() => this.close(0)}></div>
       ${repeat(this.levels, (level) => level.hash, (level, depth) => {
         const gone = depth >= staying;
         const above = gone ? 0 : staying - 1 - depth;
         return html`
-          <section class="harness-level ${gone ? "harness-leaving" : ""} fixed top-0 right-0 h-full w-full max-w-2xl bg-base-100 shadow-2xl z-50 overflow-y-auto"
-            data-above=${Math.min(above, 6)} aria-label=${level.title}>
+          <section class="harness-level ${gone ? "harness-leaving" : ""} fixed top-0 right-0 h-full max-w-full bg-base-100 z-50 overflow-y-auto"
+            data-above=${Math.min(above, 3)} aria-label=${level.title}>
             <div class="sticky top-0 z-10 bg-base-100 border-b border-base-300 px-6 py-3 flex items-center gap-3">
               <h2 class="text-lg font-bold flex-1 truncate">${level.title}</h2>
               <button class="btn btn-sm btn-circle btn-ghost" type="button" aria-label="Close" @click=${() => this.close(depth)}>✕</button>
             </div>
             <div class="px-6 py-4">${level.body}</div>
             ${/* fixed inside a moved level is fixed to that level, so it covers it however it's scrolled */ ""}
-            ${above ? html`<div class="fixed inset-0 z-20 bg-neutral/10 cursor-pointer" title="Back to ${level.title}"
+            ${above ? html`<div class="fixed inset-0 z-20 cursor-pointer" title="Back to ${level.title}"
               @click=${() => this.close(depth + 1)}></div>` : ""}
           </section>`;
       })}`;

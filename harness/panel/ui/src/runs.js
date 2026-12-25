@@ -1,38 +1,27 @@
-// The runs going on, and those ended in the last few minutes, and one run's events: messages,
-// thinking, tool calls with each policy's verdict, holds. The harness keeps nothing of them after
-// that (the user's rule, 2026-12-24): each agent's record goes to its business (record_to).
-// A run opens in a panel over the list (#runs/<set>/<run>), as everywhere in the panel.
+// The runs going on, and those ended in the last few minutes, in a column; one opens in a drawer
+// as a conversation (#runs/<set>/<run>). The harness keeps nothing of them after that (the user's
+// rule, 2026-12-24): each agent's record goes to its business (record_to).
 import { html } from "lit";
 import { Page, alertBox, api } from "./base.js";
-import { badge, block, fold, heading, muted, table, verdictTable, when } from "./parts.js";
+import { ColumnPage, badge, block, fold, heading, item, muted, verdictTable, when } from "./parts.js";
 
-class Runs extends Page {
-  static properties = { path: {} };
-
-  constructor() {
-    super();
-    this.path = [];
-  }
-
+class Runs extends ColumnPage {
   load() { return api("/api/runs"); }
   refreshEvery() { return 5000; }
+  title() { return "Runs"; }
+  base() { return "runs"; }
 
-  view({ runs }) {
+  rows({ runs }) {
+    const [, runId] = this.path;
+    return runs.length ? runs.map((run) => item(`runs/${run.set}/${run.id}`, run.id === runId, `${run.set} / ${run.agent}`,
+      `${when(run.started)} · ${run.trigger} · ${run.counts.tool_calls} tools, ${run.counts.held} held`, badge(run.status)))
+      : html`<div class="px-3">${muted("No runs going on or just ended. Agents run on their schedules; each run's record is kept by its business, not here.")}</div>`;
+  }
+
+  levels() {
     const [setName, runId] = this.path;
-    const open = setName && runId ? [{ hash: `runs/${setName}/${runId}`, title: "Run",
+    return setName && runId ? [{ hash: `runs/${setName}/${runId}`, title: "Run",
       body: html`<harness-run .set=${setName} .run=${runId} .inPanel=${true}></harness-run>` }] : [];
-    return html`
-      ${heading("Runs")}
-      ${runs.length ? table(["Started", "Agent", "Trigger", "Status", "Actions", "Message"], runs.map((run) => html`
-        <tr class="hover:bg-base-200 cursor-pointer ${run.id === runId ? "bg-base-200" : ""}" @click=${() => { location.hash = `runs/${run.set}/${run.id}`; }}>
-          <td class="whitespace-nowrap">${when(run.started)}</td>
-          <td>${run.set} / ${run.agent}</td>
-          <td>${run.trigger}</td>
-          <td>${badge(run.status)}</td>
-          <td class="text-xs whitespace-nowrap">${run.counts.tool_calls} tools, ${run.counts.held} held, ${run.counts.flagged} flagged</td>
-          <td class="text-xs text-base-content/60 max-w-md truncate">${run.first_message}</td>
-        </tr>`)) : muted("No runs going on or just ended. Agents run on their schedules; each run's record is kept by its business, not here.")}
-      <harness-stack base="runs" .levels=${open}></harness-stack>`;
   }
 }
 customElements.define("harness-runs", Runs);

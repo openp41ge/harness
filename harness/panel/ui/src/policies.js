@@ -1,23 +1,30 @@
-// The policies the reviewer checks actions against.
+// The policies the reviewer checks actions against, in a column; one opens in a drawer
+// (#policies/<id>).
 import { html } from "lit";
-import { Page, api } from "./base.js";
-import { badge, block, fold, heading } from "./parts.js";
+import { api } from "./base.js";
+import { ColumnPage, badge, block, item } from "./parts.js";
 
-class Policies extends Page {
+class Policies extends ColumnPage {
   load() { return api("/api/overview"); }
+  title() { return "Policies"; }
+  base() { return "policies"; }
 
-  view({ policies }) {
-    return html`
-      ${heading("Policies")}
-      ${policies.map((p) => html`
-        <div class="card bg-base-100 shadow-sm mb-3"><div class="card-body py-4">
-          <div class="flex flex-wrap items-center gap-3">
-            <h2 class="card-title text-base">${p.id}</h2>
-            ${badge(p.severity, p.severity === "high" ? "hold" : "flag")}
-            <span class="text-sm text-base-content/60">v${p.version} · reviews ${p.applies_to.join(", ")}${p.base ? " · every agent" : ""}</span>
-          </div>
-          ${fold("Text", block(p.text))}
-        </div></div>`)}`;
+  rows({ policies }) {
+    const [id] = this.path;
+    return policies.map((p) => item(`policies/${p.id}`, p.id === id, p.id,
+      `v${p.version} · reviews ${p.applies_to.join(", ")}${p.base ? " · every agent" : ""}`, badge(p.severity, p.severity === "high" ? "hold" : "flag")));
+  }
+
+  levels({ policies }) {
+    const policy = policies.find((p) => p.id === this.path[0]);
+    return policy ? [{ hash: `policies/${policy.id}`, title: policy.id, body: html`
+      <div class="flex flex-wrap items-center gap-3">
+        ${badge(policy.severity, policy.severity === "high" ? "hold" : "flag")}
+        <span class="text-sm text-base-content/60">Version ${policy.version}. Reviews ${policy.applies_to.join(", ")}.
+          ${policy.base ? "Every agent has it." : "Only agents that name it have it."}
+          ${policy.severity === "high" ? "A violation is held for your approval." : "A violation is flagged, and goes ahead."}</span>
+      </div>
+      ${block(policy.text)}` }] : [];
   }
 }
 customElements.define("harness-policies", Policies);

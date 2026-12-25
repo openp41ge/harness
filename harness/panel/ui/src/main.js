@@ -2,6 +2,7 @@
 import { html } from "lit";
 import { keyed } from "lit/directives/keyed.js";
 import { Light, alertBox, api } from "./base.js";
+import { badge, column, item } from "./parts.js";
 import "./stack.js";
 import "./runs.js";
 import "./approvals.js";
@@ -10,8 +11,10 @@ import "./policies.js";
 
 const links = [["runs", "Runs"], ["approvals", "Approvals"], ["agents", "Agents"], ["policies", "Policies"]];
 
-// The first part of the address is the view, under its header link; the rest says which panels
-// are open over it (stack.js), so opening one keeps the page under it as it is.
+// The panel is columns, as SmartDoc's and SmartSpec's home (the user's choice, 2026-12-25): the
+// first lists its sections, choosing one slides in its column, and choosing a row there opens a
+// drawer over them (stack.js). The first part of the address is the section; the rest says which
+// row is chosen and which drawers are open, so a drawer can be linked to and Back closes it.
 const here = (view) => (links.some(([v]) => v === view) ? view : "runs");
 
 function route() {
@@ -20,14 +23,22 @@ function route() {
   return path[0] === "run" ? ["runs", ...path.slice(1)] : path;
 }
 
+// (display: contents, so each section's column sits in the row of columns itself.)
 function viewFor([view, ...rest]) {
   switch (here(view)) {
-    case "approvals": return html`<harness-approvals .path=${rest}></harness-approvals>`;
-    case "agents": return html`<harness-agents .path=${rest}></harness-agents>`;
-    case "policies": return html`<harness-policies></harness-policies>`;
-    default: return html`<harness-runs .path=${view === "runs" ? rest : []}></harness-runs>`;
+    case "approvals": return html`<harness-approvals class="contents" .path=${rest}></harness-approvals>`;
+    case "agents": return html`<harness-agents class="contents" .path=${rest}></harness-agents>`;
+    case "policies": return html`<harness-policies class="contents" .path=${rest}></harness-policies>`;
+    default: return html`<harness-runs class="contents" .path=${view === "runs" ? rest : []}></harness-runs>`;
   }
 }
+
+const about = {
+  runs: "Going on, or just ended",
+  approvals: "Actions held for you",
+  agents: "By credential set",
+  policies: "What the reviewer checks",
+};
 
 class App extends Light {
   static properties = { state: { state: true }, path: { state: true }, held: { state: true }, failure: { state: true } };
@@ -97,17 +108,17 @@ class App extends Light {
   render() {
     if (this.state === "loading") return html`<main class="p-6">${alertBox(this.failure)}</main>`;
     if (this.state !== "in") return this.signInView();
+    const chosen = here(this.path[0]);
+    const sections = html`
+      ${links.map(([view, label]) => item(view, chosen === view, label, about[view],
+        view === "approvals" && this.held ? badge(String(this.held), "hold") : ""))}
+      <div class="px-3 pt-6"><button class="btn btn-ghost btn-sm" type="button" @click=${() => this.signOut()}>Sign out</button></div>`;
     return html`
-      <div class="navbar bg-neutral text-neutral-content px-4 gap-2">
-        <span class="font-bold text-lg mr-4">harness</span>
-        <ul class="menu menu-horizontal gap-1 flex-1 px-0">
-          ${links.map(([view, label]) => html`<li><a href="#${view}" class=${here(this.path[0]) === view ? "bg-neutral-content/15 font-semibold" : "text-neutral-content/75"}>
-            ${label}${view === "approvals" && this.held ? html`<span class="badge badge-error badge-sm">${this.held}</span>` : ""}
-          </a></li>`)}
-        </ul>
-        <button class="btn btn-ghost btn-sm" type="button" @click=${() => this.signOut()}>Sign out</button>
-      </div>
-      <main class="max-w-6xl mx-auto p-6">${keyed(here(this.path[0]), viewFor(this.path))}</main>`;
+      <main class="h-screen flex overflow-x-auto">
+        ${column("harness", sections, "", "w-64")}
+        ${keyed(chosen, viewFor(this.path))}
+        <div class="flex-1 min-w-8"></div>
+      </main>`;
   }
 
   signInView() {

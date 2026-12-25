@@ -1,6 +1,6 @@
 // Small pieces several views use.
 import { html } from "lit";
-import { Light, alertBox, api, changed } from "./base.js";
+import { Light, Page, alertBox, api, changed } from "./base.js";
 
 export const when = (iso) => (iso ? new Date(iso).toLocaleString() : "");
 
@@ -73,3 +73,52 @@ class Decide extends Light {
   }
 }
 customElements.define("harness-decide", Decide);
+
+// Columns, as on SmartDoc's and SmartSpec's home (the user's choice, 2026-12-25): choosing a row
+// in one slides in the next to its right, and choosing in the last opens a drawer (stack.js).
+
+/** A column: a title along its top, and its rows scrolling under it. */
+export const column = (title, body, note = "", classes = "w-96") => html`
+  <section class="${classes} shrink-0 h-full flex flex-col border-r border-base-300 bg-base-100" aria-label=${title}>
+    <h2 class="px-5 pt-5 pb-2 text-xs font-semibold uppercase tracking-wide text-base-content/60">${title}</h2>
+    ${note ? html`<div class="px-5 pb-3 text-xs text-base-content/60">${note}</div>` : ""}
+    <div class="flex-1 min-h-0 overflow-y-auto px-2 pb-6">${body}</div>
+  </section>`;
+
+/** A row in a column, marked while what it opens is open. */
+export const item = (hash, chosen, main, sub = "", end = "") => html`
+  <a class="flex items-center gap-3 rounded-box px-3 py-2 my-0.5 ${chosen ? "bg-base-300" : "hover:bg-base-200"}" href="#${hash}"
+    aria-current=${chosen ? "true" : "false"}>
+    <span class="min-w-0 flex-1">
+      <span class="block truncate text-sm font-medium">${main}</span>
+      ${sub ? html`<span class="block truncate text-xs text-base-content/60">${sub}</span>` : ""}
+    </span>
+    ${end}
+  </a>`;
+
+/** A heading among a column's rows. */
+export const group = (title) => html`<div class="px-3 pt-4 pb-1 text-xs font-semibold text-base-content/60">${title}</div>`;
+
+/** A section's column, and the drawers its rows open. Each says its title, rows and drawers. */
+export class ColumnPage extends Page {
+  static properties = { path: {} };
+
+  constructor() {
+    super();
+    this.path = [];
+  }
+
+  title() { return ""; }
+  base() { return ""; }
+  note() { return ""; }
+  rows() { return ""; }
+  levels() { return []; }
+
+  render() {
+    const body = this.data ? html`${alertBox(this.failure)}${this.rows(this.data)}`
+      : this.failure ? alertBox(this.failure) : html`<span class="loading loading-spinner m-3"></span>`;
+    return html`
+      ${column(this.title(), body, this.data ? this.note(this.data) : "", "w-96 harness-column-in")}
+      <harness-stack class="contents" base=${this.base()} .levels=${this.data ? this.levels(this.data) : []}></harness-stack>`;
+  }
+}

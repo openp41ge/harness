@@ -2,65 +2,37 @@
 // and never changes it (the user's choice, 2026-12-24): agents are YAML in the deployment's own
 // repo, submitted with deploy/submit.sh.
 //
-// An agent opens in a panel (#agents/<set>/<agent>), and what's about it opens in panels over that
+// An agent opens in a drawer (#agents/<set>/<agent>), and what's about it opens in drawers over that
 // one: its YAML as submitted (…/yaml), its runs (…/runs, and one run at …/runs/<id>), its approvals
 // (…/approvals), its set (…/set) and each of its tool servers (…/tools/<server>).
 import { html } from "lit";
 import { Page, api } from "./base.js";
-import { badge, block, heading, muted, table, when } from "./parts.js";
+import { ColumnPage, badge, block, group, item, muted, table, when } from "./parts.js";
 import { opener } from "./stack.js";
 import "./runs.js";
 
-class Agents extends Page {
-  static properties = { path: {} };
-
-  constructor() {
-    super();
-    this.path = [];
-  }
-
+class Agents extends ColumnPage {
   load() { return api("/api/overview"); }
+  title() { return "Agents"; }
+  base() { return "agents"; }
 
-  view(overview) {
-    const [setName, agentId] = this.path;
-    return html`
-      ${heading("Agents")}
-      <p class="text-sm text-base-content/60 mb-2">
-        Every agent runs on <code>${overview.model}</code>, and its actions are reviewed by <code>${overview.reviewer_model}</code>,
-        both set by the deployment.
-      </p>
-      <p class="text-sm text-base-content/60">Agents come from the deployment's repo, submitted with <code>deploy/submit.sh</code>. Shown here, never changed here.</p>
-      ${overview.sets.map((set) => html`
-        <h2 class="text-lg font-semibold mt-6 mb-3">${set.name} <span class="text-sm font-normal text-base-content/60">${set.description}</span></h2>
-        ${set.agents.length
-          ? html`<div class="flex flex-col gap-3">${set.agents.map((agent) => agentRow(set, agent, setName === set.name && agentId === agent.id))}</div>`
-          : muted("No agents in this set.")}`)}
-      <harness-stack base="agents" .levels=${levels(overview, this.path)}></harness-stack>`;
+  note(overview) {
+    return html`Every agent runs on <code>${overview.model}</code>, reviewed by <code>${overview.reviewer_model}</code>. Agents come
+      from the deployment's repo: shown here, never changed here.`;
   }
+
+  rows(overview) {
+    const [setName, agentId] = this.path;
+    return overview.sets.map((set) => html`
+      ${group(set.description ? `${set.name} · ${set.description}` : set.name)}
+      ${set.agents.length ? set.agents.map((agent) => item(`agents/${set.name}/${agent.id}`, setName === set.name && agentId === agent.id, agent.name,
+        agent.schedule ? `${agent.id} · runs at ${agent.schedule.cron}, ${set.timezone}` : `${agent.id} · no schedule`))
+        : html`<div class="px-3">${muted("No agents in this set.")}</div>`}`);
+  }
+
+  levels(overview) { return levels(overview, this.path); }
 }
 customElements.define("harness-agents", Agents);
-
-// One agent, the page's whole width. Runs start only on schedule (the user's choice, 2026-12-23:
-// no ad hoc runs from the panel).
-function agentRow(set, agent, open) {
-  return html`
-    <a class="card card-border bg-base-100 hover:bg-base-200 ${open ? "border-primary" : "border-base-300"}" href="#agents/${set.name}/${agent.id}">
-      <div class="card-body py-4 flex-row flex-wrap items-center gap-x-8 gap-y-2">
-        <div class="min-w-56">
-          <div class="font-semibold">${agent.name}</div>
-          <div class="text-sm text-base-content/60">${agent.id}</div>
-        </div>
-        <div class="text-sm flex-1 min-w-64">
-          <div>Tools: ${agent.tools.join(", ") || "none"}</div>
-          <div class="text-base-content/60">Extra policies: ${agent.policies.join(", ") || "none"}</div>
-        </div>
-        <div class="text-sm min-w-48">
-          ${agent.schedule ? html`<div>Runs at <code>${agent.schedule.cron}</code></div><div class="text-base-content/60">${set.timezone}</div>`
-            : html`<div class="text-base-content/60">No schedule: it doesn't run.</div>`}
-        </div>
-      </div>
-    </a>`;
-}
 
 /** The panels the address opens, bottom first. */
 function levels(overview, [setName, agentId, sub, item]) {
