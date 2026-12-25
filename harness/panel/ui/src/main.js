@@ -2,7 +2,7 @@
 import { html } from "lit";
 import { keyed } from "lit/directives/keyed.js";
 import { Light, alertBox, api } from "./base.js";
-import { badge, column, item } from "./parts.js";
+import { FADE_OUT, badge, column, item, stillMotion } from "./parts.js";
 import "./runs.js";
 import "./approvals.js";
 import "./agents.js";
@@ -48,7 +48,22 @@ class App extends Light {
     this.path = route();
     this.held = 0;
     this.failure = "";
-    this.onHash = () => { this.path = route(); this.countHeld(); };
+    // Another section: the one shown fades out first, then the new one slides in.
+    this.going = false;
+    this.onHash = () => {
+      this.countHeld();
+      const next = route();
+      clearTimeout(this.goingTimer);
+      if (here(next[0]) === here(this.path[0]) || stillMotion()) {
+        this.going = false;
+        this.path = next;
+        return;
+      }
+      this.going = true;
+      this.chosen = here(next[0]);
+      this.requestUpdate();
+      this.goingTimer = setTimeout(() => { this.going = false; this.path = route(); }, FADE_OUT);
+    };
     this.onSignedOut = () => { this.state = "sign-in"; };
     this.onChanged = () => this.countHeld();
   }
@@ -107,17 +122,23 @@ class App extends Light {
   render() {
     if (this.state === "loading") return html`<main class="p-6">${alertBox(this.failure)}</main>`;
     if (this.state !== "in") return this.signInView();
-    const chosen = here(this.path[0]);
-    const sections = html`
-      ${links.map(([view, label]) => item(view, chosen === view, label, about[view],
-        view === "approvals" && this.held ? badge(String(this.held), "hold") : ""))}
-      <div class="px-3 pt-6"><button class="btn btn-ghost btn-sm" type="button" @click=${() => this.signOut()}>Sign out</button></div>`;
+    const shown = here(this.path[0]);
+    // The section chosen is marked at once, while the one shown fades out.
+    const chosen = this.going ? this.chosen : shown;
+    const sections = links.map(([view, label]) => item(view, chosen === view, label, about[view],
+      view === "approvals" && this.held ? badge(String(this.held), "hold") : ""));
     return html`
-      <main class="h-screen flex overflow-x-auto">
-        ${column("harness", sections, "", "w-64")}
-        ${keyed(chosen, viewFor(this.path))}
-        <div class="flex-1 min-w-8"></div>
-      </main>`;
+      <div class="h-screen flex flex-col">
+        <header class="navbar shrink-0 min-h-12 bg-neutral text-neutral-content px-4">
+          <a class="font-bold text-lg flex-1" href="#runs">harness</a>
+          <button class="btn btn-ghost btn-sm" type="button" @click=${() => this.signOut()}>Sign out</button>
+        </header>
+        <main class="flex-1 min-h-0 flex overflow-x-auto">
+          ${column("Sections", sections, "", "w-64")}
+          <div class="contents ${this.going ? "harness-going" : ""}">${keyed(shown, viewFor(this.path))}</div>
+          <div class="flex-1 min-w-8"></div>
+        </main>
+      </div>`;
   }
 
   signInView() {

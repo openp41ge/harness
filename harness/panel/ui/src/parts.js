@@ -94,8 +94,8 @@ export const column = (title, body, note = "", classes = "w-96") => html`
  * A level's column: { hash, title, body, width }, width a class written out in full (Tailwind
  * keeps only those), wide for a page. Closing it goes back to `back`, the address of the one before.
  */
-export const pageColumn = (level, back) => html`
-  <section class="${level.width ?? "w-[40rem]"} max-w-[92vw] shrink-0 h-full flex flex-col border-r border-base-300 bg-base-100 harness-column-in"
+export const pageColumn = (level, back, going = false) => html`
+  <section class="${level.width ?? "w-[40rem]"} max-w-[92vw] shrink-0 h-full flex flex-col border-r border-base-300 bg-base-100 harness-column-in ${going ? "harness-column-out" : ""}"
     aria-label=${level.title}>
     <div class="flex items-center gap-2 px-5 pt-4 pb-2">
       <h2 class="flex-1 truncate text-sm font-semibold">${level.title}</h2>
@@ -122,6 +122,10 @@ export const opener = (label, hash, open) =>
 /** A heading among a column's rows. */
 export const group = (title) => html`<div class="px-3 pt-4 pb-1 text-xs font-semibold text-base-content/60">${title}</div>`;
 
+// How long a column takes to fade out, as in app.css.
+export const FADE_OUT = 140;
+export const stillMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 /**
  * A section's column of rows, and the columns its rows open (levels(), first to last). The row of
  * columns scrolls to show the last when the address changes, and Escape closes the last.
@@ -134,6 +138,8 @@ export class ColumnPage extends Page {
     this.path = [];
     this.shown = [];
     this.scrolledTo = null;
+    this.fading = 0; // the timer while columns fade out
+    this.faded = false; // they have: the new ones come in
     this.onKey = (event) => {
       if (event.key !== "Escape" || !this.shown.length || event.target.closest?.("input, textarea")) return;
       location.hash = this.shown.length > 1 ? this.shown[this.shown.length - 2].hash : this.base();
@@ -158,7 +164,7 @@ export class ColumnPage extends Page {
 
   updated() {
     // Once a new address's columns are drawn, bring the last into view.
-    const key = this.path.join("/");
+    const key = `${this.path.join("/")} ${this.shown.map((level) => level.hash).join(" ")}`;
     if (!this.data || key === this.scrolledTo) return;
     this.scrolledTo = key;
     const row = this.closest("main");
@@ -168,9 +174,23 @@ export class ColumnPage extends Page {
   render() {
     const body = this.data ? html`${alertBox(this.failure)}${this.rows(this.data)}`
       : this.failure ? alertBox(this.failure) : html`<span class="loading loading-spinner m-3"></span>`;
-    this.shown = this.data ? this.levels(this.data) : [];
+    const next = this.data ? this.levels(this.data) : [];
+    // The columns staying are those the old and new addresses share, from the left. Those after
+    // them fade out first, and only then do the new ones slide in (the user's choice, 2026-12-25:
+    // a column shouldn't just vanish).
+    let staying = 0;
+    while (staying < next.length && staying < this.shown.length && next[staying].hash === this.shown[staying].hash) staying++;
+    let levels = next;
+    if (this.shown.length > staying && !this.faded && !stillMotion()) {
+      if (!this.fading) this.fading = setTimeout(() => { this.fading = 0; this.faded = true; this.requestUpdate(); }, FADE_OUT);
+      levels = [...next.slice(0, staying), ...this.shown.slice(staying)];
+    } else {
+      this.faded = false;
+      this.shown = next;
+      staying = next.length;
+    }
     return html`
       ${column(this.title(), body, this.data ? this.note(this.data) : "", "w-96 harness-column-in")}
-      ${repeat(this.shown, (level) => level.hash, (level, index) => pageColumn(level, index ? this.shown[index - 1].hash : this.base()))}`;
+      ${repeat(levels, (level) => level.hash, (level, index) => pageColumn(level, index ? levels[index - 1].hash : this.base(), index >= staying))}`;
   }
 }
