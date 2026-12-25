@@ -29,6 +29,11 @@ separate way in, with tokens of its own.
     was set.
   - Each is kept on the host as a file readable only by its owner, and mounted read-only into the
     tool servers of its own set, as today.
+- **Nothing is placed by hand** (the user's rule: automation comes first, and the harness is run
+  AI first). Every set, token, secret and image arrives through the API or the deploy, so the
+  harness can be rebuilt by applying projects' YAML again, with no one at the host.
+- **Tool servers' images come from a registry**, such as GitLab's container registry for a
+  project kept on GitLab. The project's CI builds and publishes its image, and the harness pulls it.
 - **Manifests use `apiVersion`, `kind`, `metadata` and `spec`.** Several can go in one file,
   separated by `---`. They are versioned from the start, as `harness.openp41ge.dev/v1`.
 
@@ -48,7 +53,8 @@ apiVersion: harness.openp41ge.dev/v1
 kind: ToolServer
 metadata: { name: logs, set: example-shop }
 spec:
-  image: ...              # see Images, below
+  image: registry.example.com/shop/logs-tool@sha256:...   # by digest, see Images
+  pull_secret: registry   # the set's credential the harness pulls it with
   tools: { read_entries: read, record: record }
   credentials: [logs-reader]
   egress: true
@@ -67,7 +73,7 @@ spec:
     - schedule: { cron: "0 4 * * *", message: "Check last night's logs." }
 ```
 
-- A Secret is applied separately (`PUT .../secrets/<name>`), never inside a manifest. That keeps
+- A secret is sent separately (`PUT .../secrets/<name>`), never inside a manifest. That keeps
   keys out of the YAML kept in projects' repos, so a project keeps its keys in its own secret
   store, such as its CI's.
 - Triggers replace today's `schedule`. Only `schedule` exists at first. A `webhook` trigger comes
@@ -100,7 +106,13 @@ committed.
 - **A set's token can change what that set's agents may do,** and plant its keys. It can't widen
   anything beyond the set: tools come only from the set's own tool servers, the base policies are
   always on, and every container is made from the manager's fixed templates.
-- **The admin token** is kept on the host like the manager's, and is never given to a project.
+- **The admin token** is made by the manager the first time it starts, kept on the host like the
+  manager's own, and read by the deployment over SSH, so no one places it. It's never given to a
+  project.
+- **A registry is trusted for what it serves.** An image is named by its digest, so the harness runs
+  exactly what the set's token applied: a tag moved on in the registry changes nothing here. A
+  registry, or a project's CI, that's compromised can still publish a bad image, but it only runs
+  once a set's token applies its digest, and only with that set's tools and credentials.
 - **The manager would write secrets,** so it gets the secrets folder read-write. It already
   controls Docker, which is root on the host, so this gives it no more than it has.
 - **Wrong tokens are slowed down,** as the panel's password is.
@@ -108,17 +120,16 @@ committed.
 
 ## Images
 
-A tool server's image must be built from the project's own sources, with nothing downloaded at
-run time (the user's rule). Today `sources` names a repo and commit, and the deploy builds the
-image on the host and runs its tests with no network. Two ways to do that through the API:
+A project's CI builds its tool server's image from its own sources and publishes it to a
+registry, such as GitLab's for a project on GitLab (the user's choice, 2026-12-25). Its manifest
+names the image by digest, and the set's pull credential, a secret like any other.
 
-1. **The project uploads its built image** (`docker save`) to its set, and manifests name it by
-   digest. The harness loads it, runs its tests with no network, and refuses it if they fail.
-   It needs no access to the project's repo. This is the recommended way.
-2. **The harness builds it** from a repo and commit the manifest names, as `sources` does. That
-   needs a key to each project's repo on the host.
+When a set is applied, the manager pulls each image it doesn't have, checks the digest, and starts
+the tool server from it. If the pull fails, the apply fails and nothing changes. Images are pulled
+by the host's Docker, which so needs to reach the registry; agents and tool servers still can't
+reach the internet unless their config allows it.
 
-This is open, for the user.
+This replaces `sources` building images on the host, which goes once projects publish theirs.
 
 ## Steps
 
@@ -126,7 +137,7 @@ This is open, for the user.
    the host's config repo.
 2. The API: apply, dry run, prune and get, with set and admin tokens, through the panel's port.
 3. Secrets through the API.
-4. Images through the API, once the user chooses how.
+4. Images pulled from registries, by digest, with each set's pull credential.
 5. `deploy/submit.sh` as a client. The user's deployment moves over; a business's own set moves
    when that business's repo changes.
 6. Later: webhook triggers.
