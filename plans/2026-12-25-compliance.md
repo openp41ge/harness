@@ -74,15 +74,11 @@ reviewer and each tool's kind cover them when it runs.
   from a tag, and its schemas' `apiVersion` is in its name, so v1 manifests keep a v1 checker.
 - **Nothing private in it**: generic examples only, as the rest of this repo.
 
-## Open questions
-
-- GitHub Actions has no credits on the account the user's other repos use: publishing from it waits
-  on that, or on openp41ge's own organisation having them.
-
 ## Steps
 
 1. The JSON Schemas, and the shared suite run against the Python checks.
 2. The package's manifest checks, run against the same suite.
 3. The tool server checks: tools, results, the record tool, then the project's examples.
 4. The website serving the schemas.
-5. Publishing from GitHub Actions, once it can run.
+5. Publishing from GitHub Actions: this repo is public, so its runs cost nothing (the user's point,
+   2026-12-25; openp41ge/apps's Release workflow runs there already).
