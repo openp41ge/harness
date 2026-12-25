@@ -47,7 +47,11 @@ def list_notes() -> str:
 @server.tool()
 def record(run: str, set: str, agent: str, seq: int, event: dict) -> str:
     """Takes one event of a run's record from the manager (the model is never offered it). This
-    demo keeps the last 1,000 in memory; a business's would send them to its own store."""
+    demo keeps the last 1,000 in memory; a business's would send them to its own store. An event sent
+    again (the same run and seq, as the manager does when it isn't sure the first arrived) is kept
+    once."""
+    if any(r["run"] == run and r["seq"] == seq for r in records):
+        return "Kept already."
     records.append({"run": run, "set": set, "agent": agent, "seq": seq, "event": event})
     return "Kept."
 

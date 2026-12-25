@@ -69,7 +69,7 @@ class LiveRun:
     connected: bool = False
     done: asyncio.Event = field(default_factory=asyncio.Event)
     container: str | None = None
-    recorder: tuple[str, str] | None = None  # (host, tool) the record goes to
+    recorder: Any = None  # the way to its record tool (tools.Recorder), one connection a run
     recorded: int = 0
     record_failed: bool = False
 
@@ -183,9 +183,9 @@ class RunEngine:
         try:
             if live.recorder is None:
                 raise RecordError("its tool server isn't ready")
-            host, tool = live.recorder
+            # (Tried again with the same seq if it fails: the business keeps a repeat once.)
             arguments = {"run": live.meta["id"], "set": live.set.name, "agent": live.agent.id, "seq": live.recorded, "event": event}
-            text, is_error = await self.tools.call(host, TOOL_PORT, tool, arguments)
+            text, is_error = await live.recorder.send(arguments)
             if is_error:
                 raise RecordError(text[:300])
             live.recorded += 1
@@ -220,7 +220,7 @@ class RunEngine:
                 raise RunError(f"Tool server {server_name} is healthy but didn't list its tools: {error}") from None
             for tool in listed:
                 if f"{server.name}.{tool['name']}" == live.agent.record_to and server.tools.get(tool["name"]) == "record":
-                    live.recorder = (host, tool["name"])
+                    live.recorder = self.tools.recorder(host, TOOL_PORT, tool["name"])
                 # Only the tools the config lists, with the kind it gives them; never a record tool.
                 elif server.tools.get(tool["name"], "record") != "record":
                     schema = tool_schema(server, tool)
@@ -288,6 +288,8 @@ class RunEngine:
                 await self._event(live, {"type": "ended", "status": meta["status"], "run": summary}, record=live.recorder is not None and not live.record_failed)
             except RecordError:
                 pass
+            if live.recorder is not None:
+                await live.recorder.close()
             self.memory.ended(run_id)
 
     async def _watch_connect(self, live: LiveRun) -> None:

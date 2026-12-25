@@ -78,6 +78,17 @@ class FakeTools:
         self.checked = (host, path, timeout_seconds)
         return getattr(self, "health", True)
 
+    def recorder(self, host, port, tool):
+        from contextlib import asynccontextmanager
+
+        from harness.tools import Recorder
+
+        @asynccontextmanager
+        async def connect():
+            yield lambda name, arguments: self.call(host, port, name, arguments)
+
+        return Recorder(connect, tool, waits=(0,))
+
     async def list_tools(self, host, port):
         schema = {"type": "object"}
         # `secret` isn't in the config, so it must never be offered.

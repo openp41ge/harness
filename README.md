@@ -97,7 +97,10 @@ The harness keeps no state about businesses' agents: its only state is its confi
 rule, 2026-12-24). Every agent names a record tool of its own set's (`record_to: server.tool`,
 whose kind is `record`), and the manager itself hands it each event of every run (`run`, `set`,
 `agent`, `seq` and the `event`, as the agent's `keep` leaves it) before the run goes on. The model
-is never offered it. An event it can't hand over stops the run, so no action happens unrecorded.
+is never offered it. A run's events go over one connection, and an event that fails is tried
+again, three times in all, with the same `seq`, so a record tool must keep a repeated `run` and
+`seq` once (it may have taken the first and only its answer was lost). An event it still can't take
+stops the run, so no action happens unrecorded.
 Where the record is kept, for how long and who sees it is the business's to decide, in its own
 tool server and accounts. The manager holds a run in memory while it goes on, and for
 ten minutes after so the panel can show how it ended; a restart forgets it.
