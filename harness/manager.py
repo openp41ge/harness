@@ -193,8 +193,25 @@ def create_app(settings: Settings, engine: RunEngine | None = None, client: http
             ],
         }
 
-    # Nothing here starts a run or sends one a message: runs come only from triggers (the user's
-    # choice, 2026-12-25: automation, never prompts).
+    # Nothing here sends a run a message: runs come from triggers (the user's choice, 2026-12-25:
+    # automation, never prompts). A person may start an agent by hand, as its schedule would, with
+    # its schedule's own message, for testing or when a catch-up window has passed (the user's
+    # choice, 2026-12-26). One at a time and draining still hold.
+    @app.post("/api/sets/{set_name}/agents/{agent_id}/run", dependencies=[Depends(authorised)])
+    async def run_now(set_name: str, agent_id: str) -> dict[str, Any]:
+        try:
+            agent = load().agent(set_name, agent_id)
+        except ConfigError as error:
+            raise HTTPException(404, str(error)) from None
+        if not agent.schedule:
+            raise HTTPException(400, f"{agent.name} has no schedule, so there's no message to start it with.")
+        try:
+            meta = await run_engine().start(set_name, agent_id, agent.schedule.message, "by hand")
+        except RunError as error:
+            raise problem(error) from None
+        log.info("Started %s/%s by hand.", set_name, agent_id)
+        return {"run": {"id": meta["id"], "set": set_name, "agent": agent_id}}
+
 
     @app.get("/api/runs", dependencies=[Depends(authorised)])
     def runs() -> dict[str, Any]:

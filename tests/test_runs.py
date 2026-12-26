@@ -440,3 +440,36 @@ async def test_a_schedule_with_no_window_isnt_made_up(setup):
     engine, tools = engine_with_state(setup, FakeAdapter([]), state)
     await engine.recover()
     assert engine.live == {}
+
+
+async def test_an_agent_can_be_started_by_hand_with_its_schedules_message(setup):
+    import httpx
+    from harness.manager import Settings, create_app
+
+    agent_file = setup / "config" / "sets" / "demo" / "agents" / "assistant.yaml"
+    engine, _ = engine_for(setup, FakeAdapter([{"content": "Done."}]))
+    settings = Settings({"HARNESS_CONFIG": str(setup / "config"), "HARNESS_POLICIES": str(ROOT / "policies"),
+                         "HARNESS_API": str(setup / "api"), "HARNESS_SECRETS": str(setup / "secrets"), "HARNESS_MANAGER_TOKEN": "t",
+                         "HARNESS_MODEL_URL": "http://m", "HARNESS_MODEL": "m", "HARNESS_REVIEWER_URL": "http://r", "HARNESS_REVIEWER_MODEL": "r"})
+    app = create_app(settings, engine)
+    auth = {"authorization": "Bearer t"}
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://manager") as client:
+        # With no schedule there's no message to start it with: nothing is ever typed to an agent.
+        answer = await client.post("/api/sets/demo/agents/assistant/run", headers=auth)
+        assert answer.status_code == 400 and "no schedule" in answer.json()["detail"]
+        assert (await client.post("/api/sets/demo/agents/nobody/run", headers=auth)).status_code == 404
+        assert (await client.post("/api/sets/demo/agents/assistant/run")).status_code == 401
+
+        agent_file.write_text(agent_file.read_text() + 'schedule: {cron: "0 4 * * *", message: "Do the nightly job."}\n')
+        answer = await client.post("/api/sets/demo/agents/assistant/run", headers=auth)
+        assert answer.status_code == 200, answer.text
+        run_id = answer.json()["run"]["id"]
+        meta = engine.memory.run("demo", run_id)
+        assert meta["trigger"] == "by hand" and meta["first_message"] == "Do the nightly job."
+        # One at a time still holds, and so does draining.
+        again = await client.post("/api/sets/demo/agents/assistant/run", headers=auth)
+        assert again.status_code == 400 and "already running" in again.json()["detail"]
+        await finished(engine, {"set": "demo", "id": run_id})
+        engine.draining = True
+        drained = await client.post("/api/sets/demo/agents/assistant/run", headers=auth)
+        assert drained.status_code == 400 and "draining" in drained.json()["detail"]

@@ -115,12 +115,60 @@ export const item = (hash, chosen, main, sub = "", end = "") => html`
     ${end}
   </a>`;
 
-/** A button in a page that opens the next column, marked while it's open. */
-export const opener = (label, hash, open) =>
-  html`<a class="btn btn-sm ${open ? "btn-primary" : ""}" href="#${hash}">${label}</a>`;
+/**
+ * A row in a page that opens the next column, full width and shaped as a list's rows are (the
+ * user's choice, 2026-12-26), marked while what it opens is open, with what's in it underneath.
+ */
+export const opener = (label, hash, open, sub = "") => html`
+  <a class="flex items-center gap-3 rounded-box px-3 py-2 ${open ? "bg-base-300" : "bg-base-200/60 hover:bg-base-200"}" href="#${hash}"
+    aria-current=${open ? "true" : "false"}>
+    <span class="min-w-0 flex-1">
+      <span class="block truncate text-sm font-medium">${label}</span>
+      ${sub ? html`<span class="block truncate text-xs text-base-content/60">${sub}</span>` : ""}
+    </span>
+    <span class="text-base-content/40" aria-hidden="true">›</span>
+  </a>`;
 
-/** A labelled section of a page: its title, then what it says. */
-export const field = (label, value) => html`<div class="text-sm font-semibold mt-4">${label}</div><div class="text-sm">${value}</div>`;
+/** Rows that open columns, one under another. */
+export const openers = (...rows) => html`<div class="flex flex-col gap-1 mt-2">${rows}</div>`;
+
+/** A labelled section of a page: its title, small and grey so what it says stands out (the user's choice, 2026-12-26). */
+export const field = (label, value) => html`<div class="text-xs font-semibold uppercase tracking-wide text-base-content/45 mt-5 mb-1">${label}</div><div class="text-sm">${value}</div>`;
+
+// Start an agent now, as its schedule would, with its schedule's message (the user's choice,
+// 2026-12-26: for testing, or when a missed run's catch-up window has passed). The run opens in
+// the next column once it's started.
+class RunNow extends Light {
+  static properties = { set: {}, agent: {}, base: {}, error: { state: true }, busy: { state: true } };
+
+  constructor() {
+    super();
+    this.error = "";
+    this.busy = false;
+  }
+
+  async start() {
+    this.busy = true;
+    this.error = "";
+    try {
+      const { run } = await api(`/api/sets/${this.set}/agents/${this.agent}/run`, "POST");
+      location.hash = `${this.base}/runs/${run.id}`;
+      changed();
+    } catch (caught) {
+      this.error = caught.message;
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  render() {
+    return html`
+      <button class="btn btn-primary btn-sm w-full" type="button" ?disabled=${this.busy} @click=${() => this.start()}>
+        ${this.busy ? "Starting…" : "Run now"}</button>
+      ${alertBox(this.error)}`;
+  }
+}
+customElements.define("harness-run-now", RunNow);
 
 /** A heading among a column's rows. */
 export const group = (title) => html`<div class="px-3 pt-4 pb-1 text-xs font-semibold text-base-content/60">${title}</div>`;

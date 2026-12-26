@@ -3,7 +3,7 @@
 // run in the one after (…/run).
 import { html } from "lit";
 import { api } from "./base.js";
-import { ColumnPage, badge, block, group, item, muted, opener, verdictTable, when } from "./parts.js";
+import { ColumnPage, badge, block, group, item, muted, opener, openers, verdictTable, when } from "./parts.js";
 
 class Approvals extends ColumnPage {
   load() { return api("/api/approvals"); }
@@ -38,14 +38,14 @@ function approvalPanel(a, base, sub) {
   return html`
     <div class="flex flex-wrap items-center gap-3">
       <span class="font-semibold">${a.set} / ${a.agent}</span>${badge(waiting ? "waiting" : a.status)}
-      ${opener("Its run", `${base}/run`, sub === "run")}
     </div>
+    ${openers(opener("Its run", `${base}/run`, sub === "run", "Everything it's done so far"))}
     <p class="text-sm text-base-content/60 mt-2">Held ${when(a.created)}${waiting ? `, refused if not decided by ${when(a.expires)}` : a.decided_by ? `, ${a.status} by ${a.decided_by}` : ""}.</p>
     ${waiting ? html`<harness-decide .set=${a.set} .approval=${a.id}></harness-decide>` : ""}
-    <div class="text-sm font-semibold mt-4">Task</div>
+    <div class="text-xs font-semibold uppercase tracking-wide text-base-content/45 mt-5 mb-1">Task</div>
     ${block(a.task)}
-    <div class="text-sm font-semibold mt-4">Action: ${a.tool} (${a.kind})</div>
+    <div class="text-xs font-semibold uppercase tracking-wide text-base-content/45 mt-5 mb-1">Action: ${a.tool} (${a.kind})</div>
     ${block(JSON.stringify(a.arguments, null, 2))}
-    <div class="text-sm font-semibold mt-4 mb-2">What the review found</div>
+    <div class="text-xs font-semibold uppercase tracking-wide text-base-content/45 mt-5 mb-2">What the review found</div>
     ${verdictTable(a.verdicts.filter((v) => v.violation !== false))}`;
 }

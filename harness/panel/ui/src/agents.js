@@ -7,7 +7,7 @@
 // (…/approvals), its set (…/set) and each of its tool servers (…/tools/<server>).
 import { html } from "lit";
 import { Page, api } from "./base.js";
-import { ColumnPage, badge, block, field, group, item, muted, opener, table, when } from "./parts.js";
+import { ColumnPage, badge, block, field, group, item, muted, opener, openers, table, when } from "./parts.js";
 import "./runs.js";
 import { describeCron, describeSeconds } from "./cron.js";
 
@@ -41,7 +41,7 @@ function levels(overview, [setName, agentId, sub, item]) {
   const agent = set?.agents.find((a) => a.id === agentId);
   if (!agent) return [];
   const base = `agents/${set.name}/${agent.id}`;
-  const columns = [{ hash: base, title: agent.name, width: "w-[36rem]", body: agentPanel(overview, set, agent, base, sub) }];
+  const columns = [{ hash: base, title: agent.name, width: "w-[36rem]", body: agentPanel(overview, set, agent, base, sub, item) }];
   switch (sub) {
     case "yaml":
       columns.push({ hash: `${base}/yaml`, title: `${agent.id}.yaml`, width: "w-[40rem]", body: yamlPanel(agent.yaml, `sets/${set.name}/agents/${agent.id}.yaml`) });
@@ -78,23 +78,23 @@ function notKept(keep) {
 }
 
 /** Everything the agent's config says, as the manager read it. */
-function agentPanel(overview, set, agent, base, sub) {
+function agentPanel(overview, set, agent, base, sub, open) {
   const policies = overview.policies.filter((p) => p.base || agent.policies.includes(p.id));
   return html`
-    <div class="flex flex-wrap gap-2">
-      ${opener("YAML", `${base}/yaml`, sub === "yaml")}
-      ${opener("Runs", `${base}/runs`, sub === "runs")}
-      ${opener("Approvals", `${base}/approvals`, sub === "approvals")}
-      ${opener("Set", `${base}/set`, sub === "set")}
-    </div>
+    ${agent.schedule ? html`<harness-run-now .set=${set.name} .agent=${agent.id} .base=${base}></harness-run-now>` : ""}
+    ${openers(
+      opener("Runs", `${base}/runs`, sub === "runs", "Going on or just ended"),
+      opener("Approvals", `${base}/approvals`, sub === "approvals", "Actions held for a person to decide"),
+      opener("YAML", `${base}/yaml`, sub === "yaml", `sets/${set.name}/agents/${agent.id}.yaml, as submitted`),
+      opener("Set", `${base}/set`, sub === "set", `${set.name}: its set.yaml`),
+    )}
     ${row("Id", html`<code>${agent.id}</code> in <code>${set.name}</code>`)}
     ${row("Model", html`<code>${overview.model}</code>, reviewed by <code>${overview.reviewer_model}</code>: the deployment's, as every agent's`)}
     ${row("Instructions", block(agent.instructions))}
-    ${row("Tool servers", agent.tools.length ? html`<div class="flex flex-col gap-1 mt-1">${agent.tools.map((name) => {
+    ${row("Tool servers", agent.tools.length ? openers(...agent.tools.map((name) => {
       const server = set.tool_servers.find((t) => t.name === name);
-      return html`<div><a class="link link-hover" href="#${base}/tools/${name}">${name}</a>
-        <span class="text-base-content/60 text-xs">${Object.entries(server?.tools ?? {}).map(([n, k]) => `${n}: ${k}`).join(", ")}</span></div>`;
-    })}</div>` : "None.")}
+      return opener(name, `${base}/tools/${name}`, sub === "tools" && open === name, Object.entries(server?.tools ?? {}).map(([n, k]) => `${n}: ${k}`).join(", "));
+    })) : "None.")}
     ${row("Policies", html`<ul class="list-disc ml-5">${policies.map((p) => html`<li>${p.id} (${p.severity}${p.base ? ", every agent" : ""})</li>`)}</ul>`)}
     ${row("Schedule", agent.schedule ? html`${runsWhen(agent.schedule, set.timezone)}
       <div class="text-xs opacity-60 mt-1"><code>${agent.schedule.cron}</code>${agent.schedule.catch_up_window

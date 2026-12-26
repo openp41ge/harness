@@ -104,6 +104,11 @@ aren't running, waits for each one's healthcheck (an HTTP GET on its port, answe
 server's config gives one), then starts the agent's own container, which goes once it has answered.
 Tool servers stay up for the next run, until their config changes or they leave the config.
 
+An agent with a schedule can also be started now, from its column in the panel (Run now), with its
+schedule's own message, as the schedule would start it: for testing, or when a missed run's
+catch-up window has passed (the user's choice, 2026-12-26). Nothing is typed to it, and one at a
+time and draining still hold. Its run's trigger reads "by hand".
+
 ### Deploys and restarts
 
 A deploy drains the manager first (`harness/drain.py`; the user's choice, 2026-12-26): it starts
