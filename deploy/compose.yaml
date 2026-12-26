@@ -55,6 +55,7 @@ services:
       HARNESS_MODEL: ${HARNESS_MODEL:?the agents' model}
       HARNESS_REVIEWER_URL: ${HARNESS_REVIEWER_URL:?the reviewer's server}
       HARNESS_REVIEWER_MODEL: ${HARNESS_REVIEWER_MODEL:?the reviewer's model}
+      HARNESS_RUN_LOG_DAYS: ${HARNESS_RUN_LOG_DAYS:-30}   # days the run log keeps each run's who, what and when
       HARNESS_LISTEN: 172.30.250.10   # not 0.0.0.0, so tool servers on the sets' networks can't reach the API
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock

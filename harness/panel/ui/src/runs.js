@@ -3,7 +3,7 @@
 // rule, 2026-12-24): each agent's record goes to its business (record_to).
 import { html } from "lit";
 import { Page, alertBox, api } from "./base.js";
-import { ColumnPage, badge, block, field, fold, heading, item, muted, runBadges, verdictTable, when } from "./parts.js";
+import { ColumnPage, badge, block, field, fold, group, heading, item, muted, runBadges, verdictTable, when } from "./parts.js";
 import { markdown } from "./markdown-view.js";
 
 class Runs extends ColumnPage {
@@ -12,11 +12,15 @@ class Runs extends ColumnPage {
   title() { return "Runs"; }
   base() { return "runs"; }
 
-  rows({ runs }) {
+  rows({ runs, past = [], log_days: days }) {
     const [, runId] = this.path;
-    return runs.length ? runs.map((run) => item(`runs/${run.set}/${run.id}`, run.id === runId, `${run.set} / ${run.agent}`,
-      `${when(run.started)} · ${run.trigger} · ${run.counts.tool_calls} tools`, runBadges(run)))
-      : html`<div class="px-3">${muted("No runs going on or just ended. Agents run on their schedules; each run's record is kept by its business, not here.")}</div>`;
+    const row = (run) => item(`runs/${run.set}/${run.id}`, run.id === runId, `${run.set} / ${run.agent}`,
+      `${when(run.started)} · ${run.trigger} · ${run.counts.tool_calls} tools`, runBadges(run));
+    // Runs held now, with their conversations; before them, the run log's who, what and when
+    // (harness/runlog.py; the user's choice, 2026-12-26).
+    return html`
+      ${runs.length ? runs.map(row) : html`<div class="px-3">${muted("None going on or just ended. Agents run on their triggers.")}</div>`}
+      ${past.length ? html`${group(`Earlier · the last ${days} days`)}${past.map(row)}` : ""}`;
   }
 
   levels() {
@@ -37,7 +41,7 @@ customElements.define("harness-runs", Runs);
 // reply is shown posted under its gate only once the review (or the administrator) let it through.
 
 /** What started a run, as words after "started": its trigger's name says it for most. */
-const startedBy = (trigger) => (trigger === "by hand" ? "by hand" : trigger === "schedule" ? "by its schedule"
+const startedBy = (trigger) => (trigger === "by hand" ? "by hand, from the panel" : trigger === "schedule" ? "by its schedule"
   : trigger === "held during a deploy" ? "after a deploy" : `by ${trigger}`);
 
 /** What the agent's config left out of the record: only its length was kept. */
@@ -220,8 +224,23 @@ class Run extends Page {
 
   refreshEvery() { return this.data?.live ? 3000 : 0; }
 
+  /** A run from the run log: its who, what and when, as its conversation isn't kept. */
+  past(run) {
+    const c = run.counts;
+    return html`
+      <div class="flex flex-wrap items-center gap-3 mb-2"><span class="font-semibold">${run.set} / ${run.agent}</span>${runBadges(run)}</div>
+      ${muted(`Started ${when(run.started)} ${startedBy(run.trigger)}${run.finished ? `, ended ${when(run.finished)}` : ""}. Model ${run.model || "not known"}.`)}
+      ${field("Counts", `${c.model_calls} model calls, ${c.tool_calls} tool calls, ${c.held} held, ${c.flagged} flagged, ${c.refused} refused. `
+        + `${c.prompt_tokens} tokens in, ${c.completion_tokens} out.`)}
+      ${run.approvals.length ? field("Held for approval", html`<ul class="text-sm space-y-1 mt-1">${run.approvals.map((a) => html`
+        <li>${badge(a.status)} ${a.kind} held <time>${when(a.held)}</time> by ${a.policies.join(", ") || "its review"}${a.by ? `, decided by ${a.by}` : ""}${a.decided ? html` <time>${when(a.decided)}</time>` : ""}</li>`)}</ul>`) : ""}
+      <div role="note" class="alert alert-soft my-4 text-sm">This run has ended, and the harness keeps only its who, what and when.
+        What it read and said is in its business's own record.</div>`;
+  }
+
   // (Nothing to send it: a run comes from its trigger, never a prompt; the user's choice, 2026-12-25.)
-  view({ run, events, pending }) {
+  view({ run, events, pending, past }) {
+    if (past) return this.past(run);
     const c = run.counts;
     const found = c.held + c.flagged;
     return html`

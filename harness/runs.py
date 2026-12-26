@@ -40,6 +40,8 @@ from .launcher import TOOL_PORT, tool_host
 from .provider import OpenAICompatible
 from .memory import Memory, new_id, now
 from .reviewer import Action, Reviewer, Verdict, decide
+from .runlog import RunLog
+from .runlog import entry as log_entry
 
 log = logging.getLogger("harness.runs")
 
@@ -80,6 +82,7 @@ class LiveRun:
     egress_addresses: dict[str, str] = field(default_factory=dict)  # a tool server with egress -> its address
     tool_servers: list[Any] = field(default_factory=list)  # those it took up, each released as it ends
     warnings: list[str] = field(default_factory=list)  # tool results flagged: told to the reviews after them
+    approvals: list[dict[str, Any]] = field(default_factory=list)  # each hold's facts, for the run log
     connections: list[dict[str, Any]] = field(default_factory=list)  # what its tool servers reached, this run
 
 
@@ -187,6 +190,7 @@ class RunEngine:
         max_run_seconds: int = 7200,
         state: Any = None,
         egress: Any = None,
+        runlog: Any = None,
     ):
         self.load_config = load_config
         self.memory = memory
@@ -199,6 +203,8 @@ class RunEngine:
         # The egress relay's control (egress.Link), for tool servers with hosts to reach: one call at
         # a time each, so every connection belongs to one call (the user's choice, 2026-12-26).
         self.egress = egress
+        # Who, what and when of each ended run, kept for days (harness/runlog.py), never what it said.
+        self.runlog = runlog if runlog is not None else RunLog(None)
         self.egress_locks: dict[tuple[str, str], asyncio.Lock] = {}
         self.egress_seen: dict[tuple[str, str], set[int]] = {}
         # Tool servers in use, by (set, name): how many live runs (or records told) use each, and a
@@ -243,7 +249,7 @@ class RunEngine:
         live = LiveRun(meta, agent, config.sets[set_name], config.policies_for(agent), self.model, self.model_name)
         live.inbox.put_nowait(message)
         self.live[meta["id"]] = live
-        self.state.run_started(meta["id"], set_name, agent_id, trigger)
+        self.state.run_started(meta["id"], set_name, agent_id, trigger, meta["started"], self.model_name)
         task = asyncio.create_task(self._lifecycle(live))
         self.tasks.add(task)
         task.add_done_callback(self.tasks.discard)
@@ -415,6 +421,10 @@ class RunEngine:
                 await live.recorder.close()
             for used in live.tool_servers:
                 await self._release_tool_server(used)
+            try:
+                self.runlog.add(log_entry(meta, self.model_name, live.approvals))
+            except Exception:
+                log.exception("Run %s couldn't be added to the run log", run_id)
             self.state.run_ended(run_id)
             self.memory.ended(run_id)
 
@@ -719,6 +729,8 @@ class RunEngine:
             self.holds.pop(approval["id"], None)
         approval.update(status=outcome, decided=now())
         self.memory.save_approval(approval)
+        live.approvals.append({"held": approval["created"], "kind": kind, "policies": [v.policy for v in verdicts if v.violation is not False],
+                               "status": outcome, "by": approval["decided_by"], "decided": approval["decided"]})
         await self._event(live, {"type": "approval", "approval": approval["id"], "status": outcome, "by": approval["decided_by"]})
         self._save(live, status="running")
         return outcome
@@ -786,6 +798,8 @@ class RunEngine:
                 await self._interrupted(config, run_id, cut)
             except Exception as error:
                 log.warning("Run %s was cut off, and its record couldn't be told: %s", run_id, error)
+            self.runlog.add(log_entry({"id": run_id, "set": cut["set"], "agent": cut["agent"], "trigger": cut["trigger"], "status": "interrupted",
+                                       "started": cut.get("started") or None, "finished": now(), "counts": {}}, cut.get("model", ""), []))
             await again(cut["set"], cut["agent"], f"restart of {run_id}")
         for held in self.state.take_held():
             await again(held["set"], held["agent"], "held during a deploy")

@@ -140,6 +140,14 @@ is never offered it. A run's events go over one connection, and an event that fa
 again, three times in all, with the same `seq`, so a record tool must keep a repeated `run` and
 `seq` once (it may have taken the first and only its answer was lost). An event it still can't take
 stops the run, so no action happens unrecorded.
+
+What it does keep of a run, once the run has ended, is its who, what and when, in a run log beside
+its state (`runs.jsonl`): the agent, what started it (by hand from the panel, its schedule, a
+catch-up or a restart), when it started and ended, how it ended, the model, its counts, and for each
+approval when it was held, by which policies, and what was decided, by whom and when. Never what it
+read or said, nor the reviewer's reasons or error text. The panel lists those runs under Earlier.
+`HARNESS_RUN_LOG_DAYS` says how many days each is kept: 30 unless set, 0 for none (the user's
+choice, 2026-12-26).
 Where the record is kept, for how long and who sees it is the business's to decide, in its own
 tool server and accounts. The manager holds a run in memory while it goes on, and for
 ten minutes after so the panel can show how it ended; a restart forgets it.

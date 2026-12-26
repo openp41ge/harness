@@ -41,9 +41,9 @@ class State:
 
     # MARK: Live runs
 
-    def run_started(self, run_id: str, set_name: str, agent_id: str, trigger: str) -> None:
+    def run_started(self, run_id: str, set_name: str, agent_id: str, trigger: str, started: str = "", model: str = "") -> None:
         with self.lock:
-            self.data["live"][run_id] = {"set": set_name, "agent": agent_id, "trigger": trigger, "seq": 0}
+            self.data["live"][run_id] = {"set": set_name, "agent": agent_id, "trigger": trigger, "seq": 0, "started": started, "model": model}
             self._save()
 
     def run_recorded(self, run_id: str, next_seq: int) -> None:

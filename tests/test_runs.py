@@ -175,6 +175,23 @@ async def test_a_tool_call_is_reviewed_run_and_answered(setup):
     assert tools.recorded[-1]["event"]["run"]["counts"]["tool_calls"] == 1
 
 
+async def test_an_ended_run_goes_in_the_run_log(setup, tmp_path):
+    from harness.runlog import RunLog
+
+    adapter = FakeAdapter([{"calls": [call("demo__save_note", '{"title": "bad", "text": "x"}')]}, {"content": "Saved."}])
+    engine, _ = engine_for(setup, adapter)
+    engine.runlog = RunLog(tmp_path, 30)
+    meta = await engine.start("demo", "assistant", "Save a note", "by hand")
+    approval_id = await wait_for_hold(engine)
+    engine.decide("demo", approval_id, False, "panel")
+    await finished(engine, meta)
+    [logged] = engine.runlog.runs()
+    assert (logged["id"], logged["agent"], logged["trigger"], logged["status"], logged["model"]) == (meta["id"], "assistant", "by hand", "finished", "example-model")
+    assert logged["counts"]["held"] == 1 and logged["counts"]["refused"] == 1
+    [held] = logged["approvals"]
+    assert (held["status"], held["by"], held["kind"], held["policies"]) == ("refused", "panel", "write", ["data-egress"])
+
+
 async def test_a_tool_server_stops_once_its_run_ends(setup):
     # Started for the run and stopped once it's over, after its record's last event (the user's
     # choice, 2026-12-26): nothing of one run is left in it for the next.
@@ -490,10 +507,15 @@ async def test_the_state_file_holds_whats_running_and_none_of_its_data(setup):
 async def test_a_run_cut_off_is_recorded_as_interrupted_and_started_again(setup):
     scheduled(setup)
     state = State(setup / "state")
-    state.run_started("r-old", "demo", "assistant", "schedule")
+    state.run_started("r-old", "demo", "assistant", "schedule", "2026-12-26T06:00:00Z", "example-model")
     state.run_recorded("r-old", 7)
     engine, tools = engine_with_state(setup, FakeAdapter([{"content": "Done."}]), State(setup / "state"))
+    from harness.runlog import RunLog
+
+    engine.runlog = RunLog(setup / "state", 100000)
     await engine.recover()
+    cut = engine.runlog.run("demo", "r-old")
+    assert (cut["status"], cut["started"], cut["trigger"], cut["model"]) == ("interrupted", "2026-12-26T06:00:00Z", "schedule", "example-model")
     interrupted = next(r for r in tools.recorded if r["run"] == "r-old")
     assert interrupted["seq"] == 7 and interrupted["event"]["status"] == "interrupted"
     (run_id,) = list(engine.live)

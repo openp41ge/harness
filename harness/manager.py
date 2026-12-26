@@ -25,8 +25,10 @@ from . import config as configuration
 from .config import ConfigError
 from .egress import Link
 from .provider import OpenAICompatible, Provider
+from .memory import ID as ID_PATTERN
 from .memory import Memory
 from .reviewer import Reviewer
+from .runlog import RunLog
 from .runs import RunEngine, RunError
 from .state import State
 
@@ -75,6 +77,14 @@ class Settings:
         self.hold_seconds = int(env.get("HARNESS_HOLD_SECONDS", "3600"))
         # How long an ended run stays in memory for the panel to show how it ended.
         self.linger_seconds = int(env.get("HARNESS_LINGER_SECONDS", "600"))
+        # How many days the run log keeps each run's who, what and when (harness/runlog.py), 0 for
+        # none: 30 by default (the user's choice, 2026-12-26).
+        try:
+            self.run_log_days = int(env.get("HARNESS_RUN_LOG_DAYS", "30"))
+        except ValueError:
+            self.run_log_days = -1
+        if self.run_log_days < 0:
+            raise SystemExit("HARNESS_RUN_LOG_DAYS must be a whole number of days, 0 or more.")
 
 
 class DrainBody(BaseModel):
@@ -106,6 +116,7 @@ def create_app(settings: Settings, engine: RunEngine | None = None, client: http
                 Launcher(settings.image, settings.host_run_dir, settings.host_secrets_dir, settings.model), MCPTools(), settings.run_dir,
                 max_concurrent=settings.max_concurrent, hold_seconds=settings.hold_seconds,
                 state=State(settings.state_dir), egress=Link(settings.egress_control),
+                runlog=RunLog(settings.state_dir, settings.run_log_days),
             )
             await asyncio.to_thread(state["engine"].clear_leftovers)
             # First, anything to catch up on: runs a restart cut off, runs held while it drained,
@@ -216,7 +227,11 @@ def create_app(settings: Settings, engine: RunEngine | None = None, client: http
 
     @app.get("/api/runs", dependencies=[Depends(authorised)])
     def runs() -> dict[str, Any]:
-        return {"runs": run_engine().memory.runs()}
+        """The runs held (going on, or just ended), and before them those in the run log: only
+        their who, what and when."""
+        held = run_engine().memory.runs()
+        ids = {run["id"] for run in held}
+        return {"runs": held, "past": [run for run in run_engine().runlog.runs() if run["id"] not in ids], "log_days": run_engine().runlog.days}
 
     @app.get("/api/sets/{set_name}/runs/{run_id}", dependencies=[Depends(authorised)])
     def run(set_name: str, run_id: str) -> dict[str, Any]:
@@ -225,7 +240,10 @@ def create_app(settings: Settings, engine: RunEngine | None = None, client: http
         except ValueError:
             meta = None
         if not meta:
-            raise HTTPException(404, "That run isn't held any more: the harness holds a run only while it goes on and for a few minutes after. Its record is with its business.")
+            logged = run_engine().runlog.run(set_name, run_id) if ID_PATTERN.match(run_id) else None
+            if logged:
+                return {"run": logged, "events": [], "live": False, "past": True}
+            raise HTTPException(404, "That run isn't held any more, nor in the run log. Its record is with its business.")
         return {"run": meta, "events": run_engine().memory.events(set_name, run_id), "live": run_id in run_engine().live}
 
     @app.get("/api/approvals", dependencies=[Depends(authorised)])

@@ -135,11 +135,14 @@ class AgentRuns extends Page {
   load() { return api("/api/runs"); }
   refreshEvery() { return 5000; }
 
-  view({ runs }) {
-    const mine = runs.filter((run) => run.set === this.set && run.agent === this.agent);
-    if (!mine.length) return muted("None going on or just ended. Its record is kept by its business, not here.");
-    return mine.map((run) => item(`${this.base}/${run.id}`, run.id === this.open, when(run.started),
-      `${run.trigger} · ${run.counts.tool_calls} tools`, runBadges(run)));
+  view({ runs, past = [], log_days: days }) {
+    const ours = (run) => run.set === this.set && run.agent === this.agent;
+    const row = (run) => item(`${this.base}/${run.id}`, run.id === this.open, when(run.started),
+      `${run.trigger} · ${run.counts.tool_calls} tools`, runBadges(run));
+    const mine = runs.filter(ours);
+    const before = past.filter(ours);
+    if (!mine.length && !before.length) return muted(days ? `None in the last ${days} days.` : "None going on or just ended.");
+    return html`${mine.map(row)}${before.length ? html`${group(`Earlier · the last ${days} days`)}${before.map(row)}` : ""}`;
   }
 }
 customElements.define("harness-agent-runs", AgentRuns);
