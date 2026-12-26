@@ -183,7 +183,7 @@ def create_app(settings: Settings, engine: RunEngine | None = None, client: http
                             "id": a.id, "name": a.name, "instructions": a.instructions, "tools": a.tools,
                             "policies": a.policies, "max_steps": a.max_steps,
                             "keep": a.keep.as_dict(), "latest_only": a.latest_only, "record_to": a.record_to, "one_at_a_time": a.one_at_a_time,
-                            "schedule": {"cron": a.schedule.cron, "message": a.schedule.message} if a.schedule else None,
+                            "schedule": {"cron": a.schedule.cron, "message": a.schedule.message, "catch_up_window": a.schedule.catch_up_window} if a.schedule else None,
                             "yaml": text("sets", s.name, "agents", f"{a.id}.yaml"),
                         }
                         for a in s.agents.values()

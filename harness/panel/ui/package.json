@@ -4,6 +4,7 @@
   "type": "module",
   "description": "The admin panel's page, built into dist/ inside the Docker image: one script, one stylesheet, nothing fetched from anywhere else.",
   "scripts": {
+    "test": "node --test test/cron.test.js",
     "build": "rm -rf dist && mkdir dist && esbuild src/main.js --bundle --format=esm --minify --target=es2022 --legal-comments=eof --outfile=dist/app.js && tailwindcss --input src/app.css --output dist/app.css --minify && cp index.html dist/index.html"
   },
   "devDependencies": {

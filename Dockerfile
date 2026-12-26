@@ -7,7 +7,8 @@ COPY harness/panel/ui/package.json harness/panel/ui/package-lock.json ./
 RUN npm ci --ignore-scripts --no-audit --no-fund
 COPY harness/panel/ui/index.html ./
 COPY harness/panel/ui/src ./src
-RUN npm run build
+COPY harness/panel/ui/test ./test
+RUN npm test && npm run build
 
 # One image for the manager, the panel and agents; each runs a different module.
 FROM python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14

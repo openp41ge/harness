@@ -9,6 +9,13 @@ import { html } from "lit";
 import { Page, api } from "./base.js";
 import { ColumnPage, badge, block, field, group, item, muted, opener, table, when } from "./parts.js";
 import "./runs.js";
+import { describeCron, describeSeconds } from "./cron.js";
+
+/** A schedule in plain language, with its time zone ("Every day at 04:00, UTC"), or its cron line. */
+function runsWhen(schedule, timezone) {
+  const said = describeCron(schedule.cron);
+  return said ? `${said}, ${timezone}` : `runs at ${schedule.cron}, ${timezone}`;
+}
 
 class Agents extends ColumnPage {
   load() { return api("/api/overview"); }
@@ -25,7 +32,7 @@ class Agents extends ColumnPage {
     return overview.sets.map((set) => html`
       ${group(set.description ? `${set.name} · ${set.description}` : set.name)}
       ${set.agents.length ? set.agents.map((agent) => item(`agents/${set.name}/${agent.id}`, setName === set.name && agentId === agent.id, agent.name,
-        agent.schedule ? `${agent.id} · runs at ${agent.schedule.cron}, ${set.timezone}` : `${agent.id} · no schedule`))
+        agent.schedule ? `${agent.id} · ${runsWhen(agent.schedule, set.timezone)}` : `${agent.id} · no schedule`))
         : html`<div class="px-3">${muted("No agents in this set.")}</div>`}`);
   }
 
@@ -94,7 +101,10 @@ function agentPanel(overview, set, agent, base, sub) {
         <span class="text-base-content/60 text-xs">${Object.entries(server?.tools ?? {}).map(([n, k]) => `${n}: ${k}`).join(", ")}</span></div>`;
     })}</div>` : "None.")}
     ${row("Policies", html`<ul class="list-disc ml-5">${policies.map((p) => html`<li>${p.id} (${p.severity}${p.base ? ", every agent" : ""})</li>`)}</ul>`)}
-    ${row("Schedule", agent.schedule ? html`<code>${agent.schedule.cron}</code>, ${set.timezone}${block(agent.schedule.message)}` : "None: it doesn't run.")}
+    ${row("Schedule", agent.schedule ? html`${runsWhen(agent.schedule, set.timezone)}
+      <div class="text-xs opacity-60 mt-1"><code>${agent.schedule.cron}</code>${agent.schedule.catch_up_window
+        ? ` · missed while the harness is down: made up once, within ${describeSeconds(agent.schedule.catch_up_window)}`
+        : " · missed while the harness is down: waits for the next time"}</div>${block(agent.schedule.message)}` : "None: it doesn't run.")}
     ${row("Limits", `${agent.max_steps} steps a run; it ends once the agent answers.`)}
     ${row("Its record goes to", agent.record_to)}
     ${row("Runs", agent.one_at_a_time ? "One at a time: another is refused while one is live." : "Several may run at once.")}
