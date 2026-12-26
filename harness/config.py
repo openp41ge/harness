@@ -110,8 +110,9 @@ DIGEST = re.compile(r"^[a-z0-9][a-z0-9._/:-]*@sha256:[0-9a-f]{64}$")
 
 @dataclass(frozen=True)
 class Schedule:
+    # When it runs. It has no message: the agent's job is in its instructions, its single prompt
+    # (the user's choice, 2026-12-26).
     cron: str
-    message: str
     # How long after it came due a run missed while the manager was down is still made up, once, when
     # it's back (the user's choice, 2026-12-26: only if recent); 0, none.
     catch_up_window: int = 0  # seconds
@@ -324,19 +325,19 @@ def parse_agent(policies: dict[str, Policy], set_: CredentialSet, agent_id: str,
     schedule = None
     if data.get("schedule") is not None:
         raw = data["schedule"]
-        if not isinstance(raw, dict) or not isinstance(raw.get("cron"), str) or not isinstance(raw.get("message"), str):
-            raise ConfigError(f"Agent {agent_id}: schedule needs cron and message.")
-        if set(raw) - {"cron", "message", "catch_up_window"}:
-            raise ConfigError(f"Agent {agent_id}: a schedule holds cron, message and catch_up_window.")
+        if isinstance(raw, dict) and "message" in raw:
+            raise ConfigError(f"Agent {agent_id}: a schedule has no message any more: the agent's job goes in its instructions.")
+        if not isinstance(raw, dict) or not isinstance(raw.get("cron"), str):
+            raise ConfigError(f"Agent {agent_id}: schedule needs cron.")
+        if set(raw) - {"cron", "catch_up_window"}:
+            raise ConfigError(f"Agent {agent_id}: a schedule holds cron and catch_up_window.")
         from croniter import croniter
 
         # Five fields, as the compatibility package checks too (packages/harness-compat-test-utils).
         if len(raw["cron"].split()) != 5 or not croniter.is_valid(raw["cron"]):
             raise ConfigError(f"Agent {agent_id}: {raw['cron']!r} isn't a cron expression.")
-        if not raw["message"].strip():
-            raise ConfigError(f"Agent {agent_id}: a schedule needs the message it starts with.")
         window = parse_window(raw["catch_up_window"], f"Agent {agent_id}: catch_up_window") if raw.get("catch_up_window") is not None else 0
-        schedule = Schedule(raw["cron"], raw["message"], window)
+        schedule = Schedule(raw["cron"], window)
     record_to = data.get("record_to")
     if not isinstance(record_to, str) or not record_to:
         raise ConfigError(f"Agent {agent_id}: give it record_to, the tool its runs' records are handed to (server.tool): the harness keeps none itself.")

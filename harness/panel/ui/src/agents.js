@@ -81,7 +81,7 @@ function notKept(keep) {
 function agentPanel(overview, set, agent, base, sub, open) {
   const policies = overview.policies.filter((p) => p.base || agent.policies.includes(p.id));
   return html`
-    ${agent.schedule ? html`<harness-run-now .set=${set.name} .agent=${agent.id} .base=${base}></harness-run-now>` : ""}
+    <harness-run-now .set=${set.name} .agent=${agent.id} .base=${base}></harness-run-now>
     ${openers(
       opener("Runs", `${base}/runs`, sub === "runs", "Going on or just ended"),
       opener("Approvals", `${base}/approvals`, sub === "approvals", "Actions held for a person to decide"),
@@ -98,8 +98,7 @@ function agentPanel(overview, set, agent, base, sub, open) {
     ${row("Schedule", agent.schedule ? html`${runsWhen(agent.schedule, set.timezone)}
       <div class="text-xs opacity-60 mt-1"><code>${agent.schedule.cron}</code>${agent.schedule.catch_up_window
         ? ` · missed while the harness is down: made up once, within ${describeSeconds(agent.schedule.catch_up_window)}`
-        : " · missed while the harness is down: waits for the next time"}</div>` : "None: it doesn't run.")}
-    ${agent.schedule ? row("Each run starts with", block(agent.schedule.message)) : ""}
+        : " · missed while the harness is down: waits for the next time"}</div>` : "None: it runs only when started by hand.")}
     ${row("Limits", `${agent.max_steps} steps a run; it ends once the agent answers.`)}
     ${row("Its record goes to", agent.record_to)}
     ${row("Runs", agent.one_at_a_time ? "One at a time: another is refused while one is live." : "Several may run at once.")}

@@ -156,15 +156,18 @@ def test_a_schedules_catch_up_window_is_a_length_of_time():
     loaded = config.load(EXAMPLE, POLICIES)
     base = {"instructions": "x", "tools": ["demo"], "record_to": "demo.record"}
     parse = lambda schedule: config.parse_agent(loaded.policies, loaded.sets["demo"], "a", {**base, "schedule": schedule}).schedule  # noqa: E731
-    assert parse({"cron": "0 4 * * *", "message": "m"}).catch_up_window == 0
-    assert parse({"cron": "0 4 * * *", "message": "m", "catch_up_window": "90m"}).catch_up_window == 5400
-    assert parse({"cron": "0 4 * * *", "message": "m", "catch_up_window": "2h"}).catch_up_window == 7200
-    assert parse({"cron": "0 4 * * *", "message": "m", "catch_up_window": "7d"}).catch_up_window == 7 * 86400
+    assert parse({"cron": "0 4 * * *"}).catch_up_window == 0
+    assert parse({"cron": "0 4 * * *", "catch_up_window": "90m"}).catch_up_window == 5400
+    assert parse({"cron": "0 4 * * *", "catch_up_window": "2h"}).catch_up_window == 7200
+    assert parse({"cron": "0 4 * * *", "catch_up_window": "7d"}).catch_up_window == 7 * 86400
     for wrong in ("0h", "2 hours", "8d", 120):
         with pytest.raises(ConfigError, match="catch_up_window"):
-            parse({"cron": "0 4 * * *", "message": "m", "catch_up_window": wrong})
+            parse({"cron": "0 4 * * *", "catch_up_window": wrong})
     with pytest.raises(ConfigError, match="a schedule holds"):
-        parse({"cron": "0 4 * * *", "message": "m", "catch_up": "2h"})
+        parse({"cron": "0 4 * * *", "catch_up": "2h"})
+    # One prompt an agent, its instructions (the user's choice, 2026-12-26): a schedule's message is refused.
+    with pytest.raises(ConfigError, match="goes in its instructions"):
+        parse({"cron": "0 4 * * *", "message": "m"})
 
 
 def test_policies_are_kept_in_their_namespaces_folder(tmp_path):

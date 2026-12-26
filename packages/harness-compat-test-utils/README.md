@@ -43,13 +43,12 @@ apiVersion: harness.openp41ge.dev/v1
 kind: Agent
 metadata: {name: nightly-check, set: example-shop}
 spec:
-  instructions: ...
+  instructions: ...                # its one job: the agent's only prompt
   tools: [logs]
   record_to: logs.record
   triggers:
     - schedule:
         cron: "0 4 * * *"
-        message: "Check last night's logs."
         catch_up_window: 2h          # made up once if the harness was down when it came due (optional)
 ```
 
@@ -118,3 +117,7 @@ const { ok, checks } = await checkToolServer(spec, { image, examples });
 
 The package's major version follows the manifests' `apiVersion`: 1.x checks
 `harness.openp41ge.dev/v1`.
+
+1.3.0 takes `message` out of a schedule, and refuses it: an agent does one thing, said once in its
+`instructions`, its only prompt, and each run starts with a line from the harness saying what
+started it and when. Move a schedule's message into the agent's instructions.

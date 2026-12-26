@@ -352,7 +352,7 @@ from harness.state import State  # noqa: E402
 def scheduled(folder, cron="0 4 * * *", window=None):
     agent_file = folder / "config" / "sets" / "demo" / "agents" / "assistant.yaml"
     extra = f", catch_up_window: {window}" if window else ""
-    agent_file.write_text(agent_file.read_text() + f'schedule: {{cron: "{cron}", message: "Do the nightly job."{extra}}}\n')
+    agent_file.write_text(agent_file.read_text() + f'schedule: {{cron: "{cron}"{extra}}}\n')
 
 
 def engine_with_state(folder, adapter, state):
@@ -442,11 +442,10 @@ async def test_a_schedule_with_no_window_isnt_made_up(setup):
     assert engine.live == {}
 
 
-async def test_an_agent_can_be_started_by_hand_with_its_schedules_message(setup):
+async def test_an_agent_can_be_started_by_hand_with_nothing_typed(setup):
     import httpx
     from harness.manager import Settings, create_app
 
-    agent_file = setup / "config" / "sets" / "demo" / "agents" / "assistant.yaml"
     engine, _ = engine_for(setup, FakeAdapter([{"content": "Done."}]))
     settings = Settings({"HARNESS_CONFIG": str(setup / "config"), "HARNESS_POLICIES": str(ROOT / "policies"),
                          "HARNESS_API": str(setup / "api"), "HARNESS_SECRETS": str(setup / "secrets"), "HARNESS_MANAGER_TOKEN": "t",
@@ -454,18 +453,14 @@ async def test_an_agent_can_be_started_by_hand_with_its_schedules_message(setup)
     app = create_app(settings, engine)
     auth = {"authorization": "Bearer t"}
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://manager") as client:
-        # With no schedule there's no message to start it with: nothing is ever typed to an agent.
-        answer = await client.post("/api/sets/demo/agents/assistant/run", headers=auth)
-        assert answer.status_code == 400 and "no schedule" in answer.json()["detail"]
         assert (await client.post("/api/sets/demo/agents/nobody/run", headers=auth)).status_code == 404
         assert (await client.post("/api/sets/demo/agents/assistant/run")).status_code == 401
-
-        agent_file.write_text(agent_file.read_text() + 'schedule: {cron: "0 4 * * *", message: "Do the nightly job."}\n')
+        # With or without a schedule: its job is in its instructions.
         answer = await client.post("/api/sets/demo/agents/assistant/run", headers=auth)
         assert answer.status_code == 200, answer.text
         run_id = answer.json()["run"]["id"]
         meta = engine.memory.run("demo", run_id)
-        assert meta["trigger"] == "by hand" and meta["first_message"] == "Do the nightly job."
+        assert meta["trigger"] == "by hand" and meta["first_message"].startswith("Begin. This run was started by hand, from the panel, at ")
         # One at a time still holds, and so does draining.
         again = await client.post("/api/sets/demo/agents/assistant/run", headers=auth)
         assert again.status_code == 400 and "already running" in again.json()["detail"]
@@ -473,3 +468,14 @@ async def test_an_agent_can_be_started_by_hand_with_its_schedules_message(setup)
         engine.draining = True
         drained = await client.post("/api/sets/demo/agents/assistant/run", headers=auth)
         assert drained.status_code == 400 and "draining" in drained.json()["detail"]
+
+
+def test_a_runs_opening_line_says_what_started_it_and_when_in_its_sets_time_zone():
+    from datetime import datetime, timezone
+    from harness.runs import opening
+
+    at = datetime(2026, 12, 26, 18, 0, tzinfo=timezone.utc)
+    assert opening("schedule", "UTC", at) == "Begin. This run was started by its schedule, at 18:00 on 26 December 2026 (UTC)."
+    assert opening("schedule", "Europe/Paris", at).endswith("at 19:00 on 26 December 2026 (Europe/Paris).")
+    assert "missed while the harness was down" in opening("catch-up of 2026-12-26T12:00+00:00", "UTC", at)
+    assert "run r-1 went on" in opening("restart of r-1", "UTC", at)

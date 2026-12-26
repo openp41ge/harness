@@ -135,9 +135,9 @@ export const openers = (...rows) => html`<div class="flex flex-col gap-1 mt-2">$
 /** A labelled section of a page: its title, small and grey so what it says stands out (the user's choice, 2026-12-26). */
 export const field = (label, value) => html`<div class="text-xs font-semibold uppercase tracking-wide text-base-content/45 mt-5 mb-1">${label}</div><div class="text-sm">${value}</div>`;
 
-// Start an agent now, as its schedule would, with its schedule's message (the user's choice,
-// 2026-12-26: for testing, or when a missed run's catch-up window has passed). The run opens in
-// the next column once it's started.
+// Start an agent now, as its schedule would (the user's choice, 2026-12-26: for testing, or when a
+// missed run's catch-up window has passed). Nothing is typed: its job is in its instructions. The
+// run opens in the next column once it's started.
 class RunNow extends Light {
   static properties = { set: {}, agent: {}, base: {}, error: { state: true }, busy: { state: true } };
 

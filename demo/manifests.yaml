@@ -43,4 +43,4 @@ spec:
   max_steps: 8
   triggers:
     # Every six hours; made up once if the harness was down when it came due, within two hours.
-    - schedule: {cron: "0 */6 * * *", message: "Log the time.", catch_up_window: 2h}
+    - schedule: {cron: "0 */6 * * *", catch_up_window: 2h}

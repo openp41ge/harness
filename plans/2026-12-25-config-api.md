@@ -81,7 +81,7 @@ spec:
   one_at_a_time: true
   keep: { ... }
   triggers:
-    - schedule: { cron: "0 4 * * *", message: "Check last night's logs." }
+    - schedule: { cron: "0 4 * * *" }   # no message since 2026-12-26: the job is in instructions
 ```
 
 - A secret is sent separately (`PUT .../secrets/<name>`), never inside a manifest. That keeps

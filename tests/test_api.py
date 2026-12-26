@@ -45,7 +45,7 @@ spec:
   tools: [logs]
   record_to: logs.record
   triggers:
-    - schedule: {{cron: "0 4 * * *", message: "Check last night's logs."}}
+    - schedule: {{cron: "0 4 * * *"}}
 """
 
 
@@ -101,7 +101,7 @@ def test_a_sets_manifests_are_applied_whole_and_committed_with_who_applied_them(
     # And it reads back as manifests, triggers and all.
     back = list(yaml.safe_load_all(harness.client.get(f"{V1}/sets/shop", headers=token).text))
     assert [m["kind"] for m in back] == ["Set", "ToolServer", "Agent"]
-    assert back[2]["spec"]["triggers"] == [{"schedule": {"cron": "0 4 * * *", "message": "Check last night's logs."}}]
+    assert back[2]["spec"]["triggers"] == [{"schedule": {"cron": "0 4 * * *"}}]
 
 
 def test_a_dry_run_changes_nothing_and_a_removal_needs_prune(harness):
@@ -206,8 +206,8 @@ def test_todays_files_map_onto_manifests_and_back():
 
 
 def test_an_agent_has_one_schedule_for_now():
-    two = SHOP.replace('    - schedule: {cron: "0 4 * * *", message: "Check last night\'s logs."}',
-                       '    - schedule: {cron: "0 4 * * *", message: "a"}\n    - schedule: {cron: "0 5 * * *", message: "b"}')
+    two = SHOP.replace('    - schedule: {cron: "0 4 * * *"}',
+                       '    - schedule: {cron: "0 4 * * *"}\n    - schedule: {cron: "0 5 * * *"}')
     with pytest.raises(ConfigError, match="one schedule"):
         manifests.to_files(manifests.parse(two, "shop"))
 

@@ -107,18 +107,12 @@
             "type": "object",
             "additionalProperties": false,
             "required": [
-              "cron",
-              "message"
+              "cron"
             ],
             "properties": {
               "cron": {
                 "type": "string",
                 "description": "Five fields: minute hour day-of-month month day-of-week, in the set's time zone."
-              },
-              "message": {
-                "type": "string",
-                "pattern": "\\S",
-                "description": "The run's only message: its task."
               },
               "catch_up_window": {
                 "type": "string",
@@ -137,18 +131,12 @@
           "type": "object",
           "additionalProperties": false,
           "required": [
-            "cron",
-            "message"
+            "cron"
           ],
           "properties": {
             "cron": {
               "type": "string",
               "description": "Five fields: minute hour day-of-month month day-of-week, in the set's time zone."
-            },
-            "message": {
-              "type": "string",
-              "pattern": "\\S",
-              "description": "The run's only message: its task."
             },
             "catch_up_window": {
               "type": "string",

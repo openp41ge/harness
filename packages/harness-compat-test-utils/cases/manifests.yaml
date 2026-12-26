@@ -34,7 +34,7 @@ cases:
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
-          - schedule: {cron: "0 4 * * *", message: "Check last night's logs."}
+          - schedule: {cron: "0 4 * * *"}
   - name: "a set with nothing but its Set"
     valid: true
     manifests: |
@@ -76,7 +76,7 @@ cases:
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
-          - schedule: {cron: "0 4 * * *", message: "Check last night's logs."}
+          - schedule: {cron: "0 4 * * *"}
   - name: "the older schedule form"
     valid: true
     manifests: |
@@ -108,7 +108,7 @@ cases:
         policies: [openp41ge/reconnaissance]
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
-        schedule: {cron: "*/15 9-17 * * mon-fri", message: "Look again."}
+        schedule: {cron: "*/15 9-17 * * mon-fri"}
   - name: "a healthcheck with its own timeout"
     valid: true
     manifests: |
@@ -141,7 +141,7 @@ cases:
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
-          - schedule: {cron: "0 4 * * *", message: "Check last night's logs."}
+          - schedule: {cron: "0 4 * * *"}
   - name: "an agent with no trigger"
     valid: true
     manifests: |
@@ -206,7 +206,7 @@ cases:
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
-          - schedule: {cron: "0 4 * * *", message: "Check last night's logs."}
+          - schedule: {cron: "0 4 * * *"}
         bad: [unclosed
   - name: "a wrong apiVersion"
     valid: false
@@ -241,7 +241,7 @@ cases:
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
-          - schedule: {cron: "0 4 * * *", message: "Check last night's logs."}
+          - schedule: {cron: "0 4 * * *"}
   - name: "an unknown kind"
     valid: false
     rule: schema
@@ -275,7 +275,7 @@ cases:
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
-          - schedule: {cron: "0 4 * * *", message: "Check last night's logs."}
+          - schedule: {cron: "0 4 * * *"}
       ---
       apiVersion: harness.openp41ge.dev/v1
       kind: Secret
@@ -314,7 +314,7 @@ cases:
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
-          - schedule: {cron: "0 4 * * *", message: "Check last night's logs."}
+          - schedule: {cron: "0 4 * * *"}
   - name: "an agent naming a model"
     valid: false
     rule: schema
@@ -349,7 +349,7 @@ cases:
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
-          - schedule: {cron: "0 4 * * *", message: "Check last night's logs."}
+          - schedule: {cron: "0 4 * * *"}
   - name: "an agent with idle time"
     valid: false
     rule: schema
@@ -384,7 +384,7 @@ cases:
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
-          - schedule: {cron: "0 4 * * *", message: "Check last night's logs."}
+          - schedule: {cron: "0 4 * * *"}
   - name: "a tool server with no healthcheck"
     valid: false
     rule: schema
@@ -417,7 +417,7 @@ cases:
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
-          - schedule: {cron: "0 4 * * *", message: "Check last night's logs."}
+          - schedule: {cron: "0 4 * * *"}
   - name: "a healthcheck that isn't a path"
     valid: false
     rule: schema
@@ -451,7 +451,7 @@ cases:
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
-          - schedule: {cron: "0 4 * * *", message: "Check last night's logs."}
+          - schedule: {cron: "0 4 * * *"}
   - name: "a tool of an unknown kind"
     valid: false
     rule: schema
@@ -485,7 +485,7 @@ cases:
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
-          - schedule: {cron: "0 4 * * *", message: "Check last night's logs."}
+          - schedule: {cron: "0 4 * * *"}
   - name: "two triggers"
     valid: false
     rule: schema
@@ -519,8 +519,8 @@ cases:
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
-          - schedule: {cron: "0 4 * * *", message: "Check last night's logs."}
-          - schedule: {cron: "0 5 * * *", message: "Again."}
+          - schedule: {cron: "0 4 * * *"}
+          - schedule: {cron: "0 5 * * *"}
   - name: "a Set naming a set"
     valid: false
     rule: schema
@@ -554,7 +554,7 @@ cases:
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
-          - schedule: {cron: "0 4 * * *", message: "Check last night's logs."}
+          - schedule: {cron: "0 4 * * *"}
   - name: "no Set"
     valid: false
     rule: set-missing
@@ -580,7 +580,7 @@ cases:
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
-          - schedule: {cron: "0 4 * * *", message: "Check last night's logs."}
+          - schedule: {cron: "0 4 * * *"}
   - name: "an agent twice"
     valid: false
     rule: duplicate
@@ -614,7 +614,7 @@ cases:
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
-          - schedule: {cron: "0 4 * * *", message: "Check last night's logs."}
+          - schedule: {cron: "0 4 * * *"}
       ---
       apiVersion: harness.openp41ge.dev/v1
       kind: Agent
@@ -627,7 +627,7 @@ cases:
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
-          - schedule: {cron: "0 4 * * *", message: "Check last night's logs."}
+          - schedule: {cron: "0 4 * * *"}
   - name: "a credential the set doesn't hold"
     valid: false
     rule: credential-not-held
@@ -661,7 +661,7 @@ cases:
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
-          - schedule: {cron: "0 4 * * *", message: "Check last night's logs."}
+          - schedule: {cron: "0 4 * * *"}
   - name: "a pull secret the set doesn't hold"
     valid: false
     rule: pull-secret-not-held
@@ -695,7 +695,7 @@ cases:
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
-          - schedule: {cron: "0 4 * * *", message: "Check last night's logs."}
+          - schedule: {cron: "0 4 * * *"}
   - name: "a pulled image named by a tag"
     valid: false
     rule: image-digest
@@ -729,7 +729,7 @@ cases:
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
-          - schedule: {cron: "0 4 * * *", message: "Check last night's logs."}
+          - schedule: {cron: "0 4 * * *"}
   - name: "a time zone that isn't one"
     valid: false
     rule: timezone
@@ -763,7 +763,7 @@ cases:
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
-          - schedule: {cron: "0 4 * * *", message: "Check last night's logs."}
+          - schedule: {cron: "0 4 * * *"}
   - name: "an agent naming another set's tool server"
     valid: false
     rule: tool-server-unknown
@@ -797,7 +797,7 @@ cases:
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
-          - schedule: {cron: "0 4 * * *", message: "Check last night's logs."}
+          - schedule: {cron: "0 4 * * *"}
   - name: "a policy the harness hasn't"
     valid: false
     rule: policy-unknown
@@ -831,7 +831,7 @@ cases:
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
-          - schedule: {cron: "0 4 * * *", message: "Check last night's logs."}
+          - schedule: {cron: "0 4 * * *"}
   - name: "a policy with no namespace"
     valid: false
     rule: schema
@@ -865,7 +865,7 @@ cases:
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
-          - schedule: {cron: "0 4 * * *", message: "Check last night's logs."}
+          - schedule: {cron: "0 4 * * *"}
   - name: "record_to naming a read tool"
     valid: false
     rule: record-to
@@ -899,7 +899,7 @@ cases:
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
-          - schedule: {cron: "0 4 * * *", message: "Check last night's logs."}
+          - schedule: {cron: "0 4 * * *"}
   - name: "record_to naming no tool"
     valid: false
     rule: record-to
@@ -933,7 +933,7 @@ cases:
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
-          - schedule: {cron: "0 4 * * *", message: "Check last night's logs."}
+          - schedule: {cron: "0 4 * * *"}
   - name: "latest_only naming no tool"
     valid: false
     rule: tool-ref
@@ -967,7 +967,7 @@ cases:
         keep: {tool_results: false}
         latest_only: [logs.search]
         triggers:
-          - schedule: {cron: "0 4 * * *", message: "Check last night's logs."}
+          - schedule: {cron: "0 4 * * *"}
   - name: "keep naming no tool"
     valid: false
     rule: tool-ref
@@ -1001,7 +1001,7 @@ cases:
         keep: {tool_results: [logs.search]}
         latest_only: [logs.read_entries]
         triggers:
-          - schedule: {cron: "0 4 * * *", message: "Check last night's logs."}
+          - schedule: {cron: "0 4 * * *"}
   - name: "a cron of six fields"
     valid: false
     rule: cron
@@ -1035,7 +1035,7 @@ cases:
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
-          - schedule: {cron: "0 0 4 * * *", message: "Check last night's logs."}
+          - schedule: {cron: "0 0 4 * * *"}
   - name: "a cron that isn't one"
     valid: false
     rule: cron
@@ -1069,7 +1069,7 @@ cases:
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
-          - schedule: {cron: "61 4 * * *", message: "Check last night's logs."}
+          - schedule: {cron: "61 4 * * *"}
   - name: "a cron macro"
     valid: false
     rule: cron
@@ -1103,7 +1103,7 @@ cases:
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
-          - schedule: {cron: "@daily", message: "Check last night's logs."}
+          - schedule: {cron: "@daily"}
   - name: "a schedule with a catch-up window"
     valid: true
     manifests: |
@@ -1136,7 +1136,7 @@ cases:
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
-          - schedule: {cron: "0 4 * * *", message: "Check last night's logs.", catch_up_window: 2h}
+          - schedule: {cron: "0 4 * * *", catch_up_window: 2h}
   - name: "a catch-up window that isn't a length of time"
     valid: false
     rule: schema
@@ -1170,7 +1170,7 @@ cases:
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
-          - schedule: {cron: "0 4 * * *", message: "Check last night's logs.", catch_up_window: 2 hours}
+          - schedule: {cron: "0 4 * * *", catch_up_window: 2 hours}
   - name: "a catch-up window over 7 days"
     valid: false
     rule: catch-up-window
@@ -1204,7 +1204,7 @@ cases:
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
-          - schedule: {cron: "0 4 * * *", message: "Check last night's logs.", catch_up_window: 8d}
+          - schedule: {cron: "0 4 * * *", catch_up_window: 8d}
   - name: "a schedule setting that isn't one"
     valid: false
     rule: schema
@@ -1238,7 +1238,41 @@ cases:
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
-          - schedule: {cron: "0 4 * * *", message: "Check last night's logs.", catch_up: 2h}
+          - schedule: {cron: "0 4 * * *", catch_up: 2h}
+  - name: "a schedule with a message"
+    valid: false
+    rule: schema
+    manifests: |
+      apiVersion: harness.openp41ge.dev/v1
+      kind: Set
+      metadata: {name: shop}
+      spec:
+        description: An example shop.
+        timezone: Europe/London
+        credentials: [registry, logs-reader]
+      ---
+      apiVersion: harness.openp41ge.dev/v1
+      kind: ToolServer
+      metadata: {name: logs, set: shop}
+      spec:
+        image: registry.example.com/shop/logs@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        pull_secret: registry
+        tools: {read_entries: read, record: record}
+        credentials: [logs-reader]
+        healthcheck: {path: /health}
+      ---
+      apiVersion: harness.openp41ge.dev/v1
+      kind: Agent
+      metadata: {name: nightly, set: shop}
+      spec:
+        instructions: Check last night's logs.
+        tools: [logs]
+        record_to: logs.record
+        policies: [openp41ge/reconnaissance]
+        keep: {tool_results: false}
+        latest_only: [logs.read_entries]
+        triggers:
+          - schedule: {cron: "0 4 * * *", message: "Check last night's logs."}
   - name: "triggers and schedule both"
     valid: false
     rule: trigger-twice
@@ -1267,10 +1301,10 @@ cases:
       spec:
         instructions: Check last night's logs.
         tools: [logs]
-        schedule: {cron: "0 5 * * *", message: "Again."}
+        schedule: {cron: "0 5 * * *"}
         record_to: logs.record
         policies: [openp41ge/reconnaissance]
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
-          - schedule: {cron: "0 4 * * *", message: "Check last night's logs."}
+          - schedule: {cron: "0 4 * * *"}

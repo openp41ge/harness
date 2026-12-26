@@ -1,6 +1,8 @@
 """Runs: an agent started in its own sealed container by a trigger (its schedule), and everything it
 does passing through here. Nobody prompts an agent (the user's choice, 2026-12-25: the harness is
-for automation, and prompts get in its way): its trigger's message is its only one.
+for automation, and prompts get in its way): an agent does one thing, said once, in its
+instructions, and each run starts with a line from the harness saying what started it (the user's
+choice, 2026-12-26: a single prompt, set by the user, beside its tools and policies).
 
 The agent's container has no network. Its only way out is a Unix socket in a folder of its own,
 speaking JSON lines. The manager keeps the conversation itself, so the record can't be forged
@@ -146,6 +148,11 @@ class RunEngine:
         self.draining = False
 
     # MARK: Starting
+
+    async def begin(self, set_name: str, agent_id: str, trigger: str) -> dict[str, Any]:
+        """Starts an agent from a trigger, with the harness's line saying what started it."""
+        config = self.load_config()
+        return await self.start(set_name, agent_id, opening(trigger, config.sets[set_name].timezone), trigger)
 
     async def start(self, set_name: str, agent_id: str, message: str, trigger: str) -> dict[str, Any]:
         if not message.strip():
@@ -349,7 +356,7 @@ class RunEngine:
         return {"error": "Unknown request."}
 
     async def _next(self, live: LiveRun) -> dict[str, Any]:
-        """The trigger's message for the agent, or stop once it's answered it."""
+        """The run's opening line for the agent, or stop once it's answered it."""
         if live.answered:
             return {"stop": True}
         try:
@@ -537,12 +544,9 @@ class RunEngine:
             except Exception:
                 log.warning("Not catching up %s/%s: it's no longer in the config.", set_name, agent_id)
                 return
-            if not agent.schedule:
-                log.warning("Not starting %s/%s again: it has no trigger to start from.", set_name, agent_id)
-                return
             started.add((set_name, agent_id))
             try:
-                await self.start(set_name, agent_id, agent.schedule.message, trigger)
+                await self.begin(set_name, agent_id, trigger)
                 log.info("Started %s/%s (%s).", set_name, agent_id, trigger)
             except Exception as error:
                 log.warning("Couldn't start %s/%s (%s): %s", set_name, agent_id, trigger, error)
@@ -618,9 +622,28 @@ class RunEngine:
                             log.info("Held %s/%s's scheduled run while draining.", set_.name, agent.id)
                             continue
                         try:
-                            await self.start(set_.name, agent.id, agent.schedule.message, "schedule")
+                            await self.begin(set_.name, agent.id, "schedule")
                         except RunError as error:
                             log.warning("Skipped %s/%s's scheduled run: %s", set_.name, agent.id, error)
                         except Exception:
                             log.exception("Couldn't start %s/%s on its schedule", set_.name, agent.id)
             last = current
+
+
+def opening(trigger: str, timezone_name: str, at: datetime | None = None) -> str:
+    """A run's first message: what started it and when, in its set's time zone. It's the harness's,
+    never a prompt: the agent's job is in its instructions (the user's choice, 2026-12-26)."""
+    moment = (at or datetime.now(timezone.utc)).astimezone(ZoneInfo(timezone_name))
+    if trigger == "schedule":
+        how = "by its schedule"
+    elif trigger == "by hand":
+        how = "by hand, from the panel"
+    elif trigger == "held during a deploy":
+        how = "after a deploy, in place of a scheduled run held while it went on"
+    elif trigger.startswith("restart of "):
+        how = f"again, as the harness restarted while run {trigger.removeprefix('restart of ')} went on"
+    elif trigger.startswith("catch-up of "):
+        how = f"to make up the run due at {trigger.removeprefix('catch-up of ')}, missed while the harness was down"
+    else:
+        how = f"by {trigger}"
+    return f"Begin. This run was started {how}, at {moment.strftime('%H:%M on %-d %B %Y')} ({timezone_name})."

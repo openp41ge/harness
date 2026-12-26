@@ -88,7 +88,7 @@ def _triggers_to_schedule(name: str, spec: dict[str, Any]) -> dict[str, Any]:
     if "schedule" in spec:
         raise ConfigError(f"Agent {name}: give triggers or schedule, not both.")
     if not isinstance(triggers, list) or not all(isinstance(t, dict) and list(t) == ["schedule"] for t in triggers):
-        raise ConfigError(f"Agent {name}: triggers is a list of schedule: {{cron, message}} (only schedules exist yet).")
+        raise ConfigError(f"Agent {name}: triggers is a list of schedule: {{cron}} (only schedules exist yet).")
     if len(triggers) > 1:
         raise ConfigError(f"Agent {name}: one schedule an agent, for now.")
     if triggers:

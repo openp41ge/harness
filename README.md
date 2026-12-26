@@ -59,7 +59,7 @@ spec:
   instructions: ...
   tools: [logs]
   record_to: logs.record
-  triggers: [{schedule: {cron: "0 4 * * *", message: "Check last night's logs."}}]
+  triggers: [{schedule: {cron: "0 4 * * *"}}]
 ```
 
 Each spec holds what that kind's file did (`set.yaml`, `tools/<name>.yaml`, `agents/<name>.yaml`),
@@ -98,16 +98,18 @@ tokens are slowed down, as wrong passwords are, and every change is logged witho
 ### Runs come from triggers
 
 Nobody prompts an agent (the user's choice, 2026-12-25: the harness is for automation, and prompts
-get in its way). An agent runs when its trigger fires, with the trigger's message, and nothing
-starts before then: applying a set starts no container. A run starts the agent's tool servers that
+get in its way). An agent does one thing, said once in its `instructions`, its only prompt, beside
+its tools and policies (the user's choice, 2026-12-26). It runs when its trigger fires, and each run
+starts with a line from the harness saying what started it and when, in its set's time zone (a
+schedule has no message). Nothing starts before then: applying a set starts no container. A run starts the agent's tool servers that
 aren't running, waits for each one's healthcheck (an HTTP GET on its port, answered 2xx; every tool
 server's config gives one), then starts the agent's own container, which goes once it has answered.
 Tool servers stay up for the next run, until their config changes or they leave the config.
 
-An agent with a schedule can also be started now, from its column in the panel (Run now), with its
-schedule's own message, as the schedule would start it: for testing, or when a missed run's
-catch-up window has passed (the user's choice, 2026-12-26). Nothing is typed to it, and one at a
-time and draining still hold. Its run's trigger reads "by hand".
+An agent can also be started now, from its column in the panel (Run now), as its schedule would
+start it: for testing, or when a missed run's catch-up window has passed (the user's choice,
+2026-12-26). Nothing is typed to it, and one at a time and draining still hold. Its run's trigger
+reads "by hand".
 
 ### Deploys and restarts
 
