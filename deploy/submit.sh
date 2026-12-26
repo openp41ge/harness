@@ -1,6 +1,11 @@
 #!/bin/sh
-# Applies the deployment's sets (each set's set.yaml, tool servers and agents) to the harness
-# through its config API (harness/api.py), the one way config comes in. deploy.sh runs it after
+# Applies the deployment's policies, then its sets (each set's set.yaml, tool servers and agents),
+# to the harness through its config API (harness/api.py), the one way config comes in.
+#
+# Policies come from HARNESS_POLICY_DIRS: folders, relative to the settings file, each holding
+# <namespace>/<name>.md, where `default` is the harness's own (policies/, the openp41ge namespace).
+# Without it, the harness's own. A harness has none until they're applied (the user's choice,
+# 2026-12-26: from the repo, applied on setup, so a deployment can supply its own). deploy.sh runs it after
 # each deploy; run it by hand after changing an agent. Usage:
 #
 #   deploy/submit.sh <settings file> [--check] [--remove]
@@ -31,14 +36,14 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 if [ -n "${HARNESS_CONFIG_DIR:-}" ]; then
   config=$(cd "$(dirname "$settings")/$HARNESS_CONFIG_DIR" && pwd)
 elif [ -z "${HARNESS_SOURCES:-}" ]; then
-  echo "No sets of the deployment's own to apply (HARNESS_CONFIG_DIR, HARNESS_SOURCES)."
-  exit 0
+  config=none  # (no sets of the deployment's own: only its policies)
 else
   config=-
 fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 chmod 700 "$work"
+[ "$config" = none ] && config=$work/none && mkdir "$config"
 # The sets kept in businesses' own repos (harness/sources.py), beside the deployment's own.
 if [ -n "${HARNESS_SOURCES:-}" ]; then
   python3 -I "$here/harness/sources.py" config "$(dirname "$settings")/$HARNESS_SOURCES" "$config" "$work/config"
@@ -74,6 +79,33 @@ manifest() { # <kind> <name> <set or empty> <file>
 }
 
 failed=0
+
+# The policies first, as the sets' agents name them.
+listed=$work/policies
+: > "$listed"
+for dir in ${HARNESS_POLICY_DIRS:-default}; do
+  if [ "$dir" = default ]; then dir=$here/policies; else dir=$(cd "$(dirname "$settings")/$dir" && pwd); fi
+  for file in "$dir"/*/*.md; do
+    [ -f "$file" ] || continue
+    id=$(basename "$(dirname "$file")")/$(basename "$file" .md)
+    echo "$id" >> "$listed"
+    status=$(curl -sS -k --pinnedpubkey "sha256//$pin" -H "@$work/auth" -H 'Content-Type: text/markdown' -X PUT \
+      --data-binary "@$file" -o "$work/answer" -w '%{http_code}' "$api/policies/$id?dryRun=$dry")
+    if [ "$status" != 200 ]; then echo "policy $id ($status): $(cat "$work/answer")"; failed=1; continue; fi
+    grep -q '"change":"unchanged"' "$work/answer" || echo "policy $id: $(sed -n 's/.*"change":"\([a-z]*\)".*/\1/p' "$work/answer")$([ "$dry" = true ] && echo ' (would be)')"
+  done
+done
+# Policies on the harness that the deployment no longer has: removed only with --remove.
+call GET /policies >/dev/null
+for id in $(sed 's/},{/}\n{/g' "$work/answer" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p'); do
+  grep -qx "$id" "$listed" && continue
+  if [ "$prune" = true ] && [ "$dry" = false ]; then
+    echo "policy $id ($(call DELETE "/policies/$id")): $(cat "$work/answer")"
+  else
+    echo "policy $id: on the harness, not the deployment's (--remove removes it)"
+  fi
+done
+
 for folder in "$config"/sets/*/; do
   [ -d "$folder" ] || continue
   set_name=$(basename "$folder")

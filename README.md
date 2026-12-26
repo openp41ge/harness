@@ -75,6 +75,19 @@ and is kept as that file. An agent's `triggers` are its schedule, one for now.
 | `DELETE /sets/{set}/secrets/{name}` | its token | Removes one. |
 | `POST /sets` `{"name"}`, `DELETE /sets/{set}` | admin | Makes or removes a set: removing one stops its tool servers and takes its secrets and tokens. |
 | `POST /sets/{set}/tokens`, `GET` it, `DELETE .../tokens/{id}` | admin | Issues a set's token, shown once (only its hash is kept), lists or revokes them. |
+| `GET /policies`, `GET /policies/{namespace}/{name}` | any | The reviewer's policies, and one's Markdown. |
+| `PUT /policies/{namespace}/{name}` (`?dryRun`), `DELETE` it | admin | Adds or changes a policy, or removes one no agent names. |
+
+### Policies
+
+The reviewer's policies are the harness's config too, applied through the API by the admin token
+alone, so no set can weaken the rules its agents are checked against. A harness has none until
+they're applied: `deploy/submit.sh` applies them on each deploy, before the sets, from
+`HARNESS_POLICY_DIRS`, which is the harness's own (`policies/`) unless the deployment names folders
+of its own (the user's choice, 2026-12-26). Every policy's id is namespaced, `<namespace>/<name>`,
+and it's kept at `<namespace>/<name>.md` (the user's rule, 2026-12-26), so policies from different
+places never collide: the harness's own are `openp41ge/...`, and a deployment's take a namespace
+of its own, such as `acme/no-customer-data`. Agents name them so (`policies: [openp41ge/reconnaissance]`).
 
 A set's token reaches its own set only: tools come only from its own tool servers, base policies
 always apply, and every container is made from the manager's templates, so it can't widen anything
@@ -190,7 +203,8 @@ name the same set.
   narrow and pages (a run, an agent, a file) wider (`ColumnPage` in `parts.js`).
 - `terraform/`: a module for a tool server's Google Cloud account with only the narrow grants it
   needs (`terraform/README.md`). Each credential set's own root is kept with its deployment.
-- `policies/`: the policies, one file each, with examples both ways.
+- `policies/openp41ge/`: the harness's own policies, one file each, with examples both ways: applied on
+  setup unless a deployment supplies its own.
 - `demo/`: the demo, a business's config as it'd keep it in its own repo: a tool server whose image
   CI publishes (`ghcr.io/openp41ge/harness-demo`), its manifests, and `push.sh`, which applies them
   through the config API with the set's own token. `deploy/grant.sh` runs such a push from an

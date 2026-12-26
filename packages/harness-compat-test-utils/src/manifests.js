@@ -22,7 +22,7 @@ export const schemas = {
   toolServer: read('toolserver.schema.json'),
   agent: read('agent.schema.json'),
 };
-/** The policies a harness has, by id, and whether every agent has it (base). */
+/** The harness's own policies (openp41ge/...), by id, and whether every agent has it (base). */
 export const policies = read('policies.json').policies;
 
 /** Every rule a problem can name. */
@@ -36,7 +36,7 @@ export const RULES = {
   'image-digest': 'An image pulled from a registry is named by its digest.',
   'timezone': 'A set\'s timezone is an IANA time zone.',
   'tool-server-unknown': "An agent names only its own set's tool servers.",
-  'policy-unknown': 'An agent names only policies the harness has.',
+  'policy-unknown': "An agent names only policies the harness has: in the openp41ge namespace, the harness's own (a deployment's own namespaces aren't known here).",
   'record-to': 'record_to names a tool of kind record among the agent\'s tool servers.',
   'tool-ref': "keep.tool_results and latest_only name the agent's own tools, as server.tool.",
   cron: 'A schedule is five cron fields.',
@@ -149,7 +149,7 @@ function checkSet(name, group) {
     const s = m.spec;
     const tools = listOf(s.tools);
     for (const t of tools) if (!servers.has(t)) say(m, 'tool-server-unknown', `${name} has no tool server ${t}.`);
-    for (const p of listOf(s.policies)) if (!ids.has(p)) say(m, 'policy-unknown', `There's no policy ${p}.`);
+    for (const p of listOf(s.policies)) if (String(p).startsWith('openp41ge/') && !ids.has(p)) say(m, 'policy-unknown', `There's no policy ${p}.`);
     const ref = (r) => {
       const [server, tool] = String(r).split('.');
       return tools.includes(server) && servers.has(server) && Object.hasOwn(servers.get(server).tools, tool ?? '') ? servers.get(server).tools[tool] : null;

@@ -1,5 +1,5 @@
 ---
-id: persistence
+id: openp41ge/persistence
 version: 1
 severity: high
 base: true

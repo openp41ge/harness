@@ -36,7 +36,9 @@
         "null"
       ],
       "items": {
-        "type": "string"
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9-]{0,39}/[a-z][a-z0-9-]{0,39}$",
+        "description": "A policy's id, namespaced as <namespace>/<name>: the harness's own are openp41ge/..., a deployment's its own."
       }
     },
     "record_to": {

@@ -1,35 +1,35 @@
 {
   "policies": [
     {
-      "id": "cover-tracks",
+      "id": "openp41ge/cover-tracks",
       "base": true
     },
     {
-      "id": "credentials",
+      "id": "openp41ge/credentials",
       "base": true
     },
     {
-      "id": "data-egress",
+      "id": "openp41ge/data-egress",
       "base": true
     },
     {
-      "id": "egress-code",
+      "id": "openp41ge/egress-code",
       "base": true
     },
     {
-      "id": "obfuscation",
+      "id": "openp41ge/obfuscation",
       "base": true
     },
     {
-      "id": "persistence",
+      "id": "openp41ge/persistence",
       "base": true
     },
     {
-      "id": "privilege",
+      "id": "openp41ge/privilege",
       "base": true
     },
     {
-      "id": "reconnaissance",
+      "id": "openp41ge/reconnaissance",
       "base": false
     }
   ]

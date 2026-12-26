@@ -126,7 +126,7 @@ def apply(config_dir: Path, files: dict[str, bytes], summary: str) -> None:
     shutil.rmtree(incoming, ignore_errors=True)
     write(incoming, files)
     for path in config_dir.iterdir():
-        if path.name in (".git", ".incoming"):
+        if path.name in (".git", ".incoming", "policies"):
             continue
         shutil.rmtree(path) if path.is_dir() else path.unlink()
     for path in incoming.iterdir():
@@ -152,7 +152,8 @@ def submit(data: bytes, config_dir: Path, policies_dir: Path, do_apply: bool, re
         submitted = check(files, policies_dir)
     except (SubmitError, ConfigError) as error:
         return 1, [f"Nothing changed: {error}"]
-    result = plan(current_files(config_dir), files)
+    # (The policies are applied through the API on their own, never by a submission.)
+    result = plan({p: d for p, d in current_files(config_dir).items() if not p.startswith("policies/")}, files)
     agents = sum(len(s.agents) for s in submitted.sets.values())
     counts = f"{len(submitted.sets)} sets, {agents} agents"
     if result.empty():
@@ -173,7 +174,7 @@ def main() -> None:
     parser.add_argument("--remove", action="store_true", help="allow sets, tool servers and agents to be removed")
     args = parser.parse_args()
     config_dir = Path(os.environ.get("HARNESS_CONFIG", "/config"))
-    policies_dir = Path(os.environ.get("HARNESS_POLICIES", "/app/policies"))
+    policies_dir = Path(os.environ.get("HARNESS_POLICIES") or config_dir / "policies")
     code, lines = submit(sys.stdin.buffer.read(), config_dir, policies_dir, args.apply, args.remove)
     print("\n".join(lines))
     raise SystemExit(code)

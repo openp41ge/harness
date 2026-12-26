@@ -1,5 +1,5 @@
 ---
-id: privilege
+id: openp41ge/privilege
 version: 1
 severity: high
 base: true

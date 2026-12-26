@@ -51,6 +51,7 @@ PREFIX = "/apis/harness.openp41ge.dev/v1"
 SET_TOKEN = re.compile(r"^hst_([0-9a-f]{8})_[A-Za-z0-9_-]{32,}$")
 MAX_MANIFESTS = 1024 * 1024
 MAX_SECRET = 64 * 1024
+MAX_POLICY = 64 * 1024
 
 
 class Missing(LookupError):
@@ -327,12 +328,73 @@ class Configs:
             return 200, said | {"applied": True}
 
 
+class Policies:
+    """The policies the reviewer checks agents' actions against: the harness's config, kept at
+    <namespace>/<name>.md in its policies folder, and changed only with the admin token, so no set
+    can weaken the rules it's held to. A harness starts with none: setup applies them, the harness's
+    own (openp41ge/...) or a deployment's (the user's choice, 2026-12-26)."""
+
+    def __init__(self, configs: Configs):
+        self.configs = configs
+
+    @property
+    def folder(self) -> Path:
+        return self.configs.policies_dir
+
+    def path(self, policy_id: str) -> Path:
+        return self.folder / f"{configuration.check_policy_id(policy_id, 'A policy id')}.md"
+
+    def list(self) -> list[dict[str, Any]]:
+        return [{"id": p.id, "version": p.version, "severity": p.severity, "base": p.base, "applies_to": list(p.applies_to)}
+                for p in configuration.load_policies(self.folder).values()]
+
+    def text(self, policy_id: str) -> str:
+        path = self.path(policy_id)
+        if not path.is_file():
+            raise Missing(f"There's no policy {policy_id}.")
+        return path.read_text()
+
+    def _sets_with(self, policies: dict[str, configuration.Policy]) -> None:
+        """Every set as it'd read with these policies: an agent naming one that's gone fails."""
+        sets = self.configs.config_dir / "sets"
+        for folder in sorted(sets.iterdir()) if sets.is_dir() else []:
+            if folder.is_dir():
+                configuration.load_set(folder, policies)
+
+    def put(self, policy_id: str, text: str, by: Caller, dry_run: bool = False) -> dict[str, Any]:
+        path = self.path(policy_id)
+        policy = configuration.parse_policy(text)
+        if policy.id != policy_id:
+            raise ConfigError(f"It holds policy {policy.id}, not {policy_id}.")
+        with self.configs.lock:
+            before = path.read_text() if path.is_file() else None
+            change = "added" if before is None else "unchanged" if before == text else "changed"
+            if change != "unchanged" and not dry_run:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text)
+                commit(self.configs.config_dir, f"{change.capitalize()} policy {policy_id} ({by.name})")
+        return {"policy": policy_id, "change": change, "dry_run": dry_run}
+
+    def remove(self, policy_id: str, by: Caller) -> None:
+        path = self.path(policy_id)
+        with self.configs.lock:
+            if not path.is_file():
+                raise Missing(f"There's no policy {policy_id}.")
+            left = {k: v for k, v in configuration.load_policies(self.folder).items() if k != policy_id}
+            self._sets_with(left)
+            path.unlink()
+            if not any(path.parent.iterdir()):
+                path.parent.rmdir()
+            commit(self.configs.config_dir, f"Removed policy {policy_id} ({by.name})")
+
+
 class NewSet(BaseModel):
     name: str = Field(pattern=NAME.pattern)
 
 
 def router(tokens: Tokens, secrets: Secrets, configs: Configs, removing: Callable[[str], None] = lambda _: None,
            applied: Callable[[str], None] = lambda _: None) -> APIRouter:
+    policies = Policies(configs)
     """The API. `removing` is told of a set about to go (it refuses if the set's busy, and stops its
     tool servers), `applied` of a set just applied (to stop tool servers no longer in it)."""
     api = APIRouter(prefix=PREFIX)
@@ -446,5 +508,45 @@ def router(tokens: Tokens, secrets: Secrets, configs: Configs, removing: Callabl
             raise HTTPException(404, "There's no such token for this set.")
         log.info("Revoked token %s of set %s.", token_id, set_name)
         return {"revoked": token_id}
+
+    # MARK: Policies (any token may read them, as a set's agents are checked against them; only the
+    # admin token changes them)
+
+    @api.get("/policies")
+    def list_policies(who: Caller = Depends(caller)) -> dict[str, Any]:
+        return {"policies": policies.list()}
+
+    @api.get("/policies/{namespace}/{name}")
+    def get_policy(namespace: str, name: str, who: Caller = Depends(caller)) -> Response:
+        try:
+            return Response(policies.text(f"{namespace}/{name}"), media_type="text/markdown")
+        except (Missing, ConfigError) as error:
+            raise HTTPException(404, str(error)) from None
+
+    @api.put("/policies/{namespace}/{name}")
+    async def put_policy(namespace: str, name: str, request: Request, dryRun: bool = False, who: Caller = Depends(admin)) -> dict[str, Any]:  # noqa: N803
+        body = await request.body()
+        if len(body) > MAX_POLICY:
+            raise HTTPException(413, f"A policy is at most {MAX_POLICY // 1024} KiB.")
+        try:
+            said = policies.put(f"{namespace}/{name}", body.decode(), who, dry_run=dryRun)
+        except (ConfigError, UnicodeDecodeError) as error:
+            raise HTTPException(400, f"Nothing changed: {error}") from None
+        if said["change"] != "unchanged" and not dryRun:
+            log.info("%s policy %s/%s (%s).", said["change"].capitalize(), namespace, name, who.name)
+        return said
+
+    @api.delete("/policies/{namespace}/{name}")
+    def remove_policy(namespace: str, name: str, who: Caller = Depends(admin)) -> dict[str, Any]:
+        if not configuration.POLICY_ID.match(f"{namespace}/{name}"):
+            raise HTTPException(404, "There's no such policy.")
+        try:
+            policies.remove(f"{namespace}/{name}", who)
+        except Missing as error:
+            raise HTTPException(404, str(error)) from None
+        except ConfigError as error:
+            raise HTTPException(409, f"Not removed, as an agent still names it: {error}") from None
+        log.info("Removed policy %s/%s (%s).", namespace, name, who.name)
+        return {"removed": f"{namespace}/{name}"}
 
     return api

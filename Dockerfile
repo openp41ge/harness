@@ -17,6 +17,7 @@ COPY requirements.lock ./
 RUN pip install --no-cache-dir -r requirements.lock
 COPY harness ./harness
 COPY --from=ui /ui/dist ./harness/panel/static
+# The harness's own policies, which setup applies (deploy/submit.sh): here only for the tests.
 COPY policies ./policies
 COPY tests ./tests
 # The demo's tool server, which the tests start (the demo itself is pushed as a business's config is: demo/).
@@ -25,5 +26,5 @@ COPY demo/toolserver/server.py ./demo/toolserver/server.py
 COPY packages/harness-compat-test-utils/schemas ./packages/harness-compat-test-utils/schemas
 COPY packages/harness-compat-test-utils/cases ./packages/harness-compat-test-utils/cases
 COPY pyproject.toml ./
-ENV PYTHONPATH=/app PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HARNESS_POLICIES=/app/policies
+ENV PYTHONPATH=/app PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 USER 65534:65534

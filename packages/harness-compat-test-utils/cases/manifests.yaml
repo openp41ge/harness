@@ -30,7 +30,7 @@ cases:
         instructions: Check last night's logs.
         tools: [logs]
         record_to: logs.record
-        policies: [reconnaissance]
+        policies: [openp41ge/reconnaissance]
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
@@ -72,7 +72,7 @@ cases:
         instructions: Check last night's logs.
         tools: [logs]
         record_to: logs.record
-        policies: [reconnaissance]
+        policies: [openp41ge/reconnaissance]
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
@@ -105,7 +105,7 @@ cases:
         instructions: Check last night's logs.
         tools: [logs]
         record_to: logs.record
-        policies: [reconnaissance]
+        policies: [openp41ge/reconnaissance]
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         schedule: {cron: "*/15 9-17 * * mon-fri", message: "Look again."}
@@ -137,7 +137,7 @@ cases:
         instructions: Check last night's logs.
         tools: [logs]
         record_to: logs.record
-        policies: [reconnaissance]
+        policies: [openp41ge/reconnaissance]
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
@@ -170,7 +170,7 @@ cases:
         instructions: Check last night's logs.
         tools: [logs]
         record_to: logs.record
-        policies: [reconnaissance]
+        policies: [openp41ge/reconnaissance]
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
   - name: "not YAML"
@@ -202,7 +202,7 @@ cases:
         instructions: Check last night's logs.
         tools: [logs]
         record_to: logs.record
-        policies: [reconnaissance]
+        policies: [openp41ge/reconnaissance]
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
@@ -237,7 +237,7 @@ cases:
         instructions: Check last night's logs.
         tools: [logs]
         record_to: logs.record
-        policies: [reconnaissance]
+        policies: [openp41ge/reconnaissance]
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
@@ -271,7 +271,7 @@ cases:
         instructions: Check last night's logs.
         tools: [logs]
         record_to: logs.record
-        policies: [reconnaissance]
+        policies: [openp41ge/reconnaissance]
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
@@ -310,7 +310,7 @@ cases:
         instrutions: Check last night's logs.
         tools: [logs]
         record_to: logs.record
-        policies: [reconnaissance]
+        policies: [openp41ge/reconnaissance]
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
@@ -345,7 +345,7 @@ cases:
         tools: [logs]
         model: some/model
         record_to: logs.record
-        policies: [reconnaissance]
+        policies: [openp41ge/reconnaissance]
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
@@ -380,7 +380,7 @@ cases:
         tools: [logs]
         idle_seconds: 300
         record_to: logs.record
-        policies: [reconnaissance]
+        policies: [openp41ge/reconnaissance]
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
@@ -413,7 +413,7 @@ cases:
         instructions: Check last night's logs.
         tools: [logs]
         record_to: logs.record
-        policies: [reconnaissance]
+        policies: [openp41ge/reconnaissance]
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
@@ -447,7 +447,7 @@ cases:
         instructions: Check last night's logs.
         tools: [logs]
         record_to: logs.record
-        policies: [reconnaissance]
+        policies: [openp41ge/reconnaissance]
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
@@ -481,7 +481,7 @@ cases:
         instructions: Check last night's logs.
         tools: [logs]
         record_to: logs.record
-        policies: [reconnaissance]
+        policies: [openp41ge/reconnaissance]
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
@@ -515,7 +515,7 @@ cases:
         instructions: Check last night's logs.
         tools: [logs]
         record_to: logs.record
-        policies: [reconnaissance]
+        policies: [openp41ge/reconnaissance]
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
@@ -550,7 +550,7 @@ cases:
         instructions: Check last night's logs.
         tools: [logs]
         record_to: logs.record
-        policies: [reconnaissance]
+        policies: [openp41ge/reconnaissance]
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
@@ -576,7 +576,7 @@ cases:
         instructions: Check last night's logs.
         tools: [logs]
         record_to: logs.record
-        policies: [reconnaissance]
+        policies: [openp41ge/reconnaissance]
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
@@ -610,7 +610,7 @@ cases:
         instructions: Check last night's logs.
         tools: [logs]
         record_to: logs.record
-        policies: [reconnaissance]
+        policies: [openp41ge/reconnaissance]
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
@@ -623,7 +623,7 @@ cases:
         instructions: Check last night's logs.
         tools: [logs]
         record_to: logs.record
-        policies: [reconnaissance]
+        policies: [openp41ge/reconnaissance]
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
@@ -657,7 +657,7 @@ cases:
         instructions: Check last night's logs.
         tools: [logs]
         record_to: logs.record
-        policies: [reconnaissance]
+        policies: [openp41ge/reconnaissance]
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
@@ -691,7 +691,7 @@ cases:
         instructions: Check last night's logs.
         tools: [logs]
         record_to: logs.record
-        policies: [reconnaissance]
+        policies: [openp41ge/reconnaissance]
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
@@ -725,7 +725,7 @@ cases:
         instructions: Check last night's logs.
         tools: [logs]
         record_to: logs.record
-        policies: [reconnaissance]
+        policies: [openp41ge/reconnaissance]
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
@@ -759,7 +759,7 @@ cases:
         instructions: Check last night's logs.
         tools: [logs]
         record_to: logs.record
-        policies: [reconnaissance]
+        policies: [openp41ge/reconnaissance]
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
@@ -793,7 +793,7 @@ cases:
         instructions: Check last night's logs.
         tools: [logs, billing]
         record_to: logs.record
-        policies: [reconnaissance]
+        policies: [openp41ge/reconnaissance]
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
@@ -827,7 +827,41 @@ cases:
         instructions: Check last night's logs.
         tools: [logs]
         record_to: logs.record
-        policies: [mind-reading]
+        policies: [openp41ge/mind-reading]
+        keep: {tool_results: false}
+        latest_only: [logs.read_entries]
+        triggers:
+          - schedule: {cron: "0 4 * * *", message: "Check last night's logs."}
+  - name: "a policy with no namespace"
+    valid: false
+    rule: schema
+    manifests: |
+      apiVersion: harness.openp41ge.dev/v1
+      kind: Set
+      metadata: {name: shop}
+      spec:
+        description: An example shop.
+        timezone: Europe/London
+        credentials: [registry, logs-reader]
+      ---
+      apiVersion: harness.openp41ge.dev/v1
+      kind: ToolServer
+      metadata: {name: logs, set: shop}
+      spec:
+        image: registry.example.com/shop/logs@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        pull_secret: registry
+        tools: {read_entries: read, record: record}
+        credentials: [logs-reader]
+        healthcheck: {path: /health}
+      ---
+      apiVersion: harness.openp41ge.dev/v1
+      kind: Agent
+      metadata: {name: nightly, set: shop}
+      spec:
+        instructions: Check last night's logs.
+        tools: [logs]
+        record_to: logs.record
+        policies: [reconnaissance]
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
@@ -861,7 +895,7 @@ cases:
         instructions: Check last night's logs.
         tools: [logs]
         record_to: logs.read_entries
-        policies: [reconnaissance]
+        policies: [openp41ge/reconnaissance]
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
@@ -895,7 +929,7 @@ cases:
         instructions: Check last night's logs.
         tools: [logs]
         record_to: logs.archive
-        policies: [reconnaissance]
+        policies: [openp41ge/reconnaissance]
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
@@ -929,7 +963,7 @@ cases:
         instructions: Check last night's logs.
         tools: [logs]
         record_to: logs.record
-        policies: [reconnaissance]
+        policies: [openp41ge/reconnaissance]
         keep: {tool_results: false}
         latest_only: [logs.search]
         triggers:
@@ -963,7 +997,7 @@ cases:
         instructions: Check last night's logs.
         tools: [logs]
         record_to: logs.record
-        policies: [reconnaissance]
+        policies: [openp41ge/reconnaissance]
         keep: {tool_results: [logs.search]}
         latest_only: [logs.read_entries]
         triggers:
@@ -997,7 +1031,7 @@ cases:
         instructions: Check last night's logs.
         tools: [logs]
         record_to: logs.record
-        policies: [reconnaissance]
+        policies: [openp41ge/reconnaissance]
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
@@ -1031,7 +1065,7 @@ cases:
         instructions: Check last night's logs.
         tools: [logs]
         record_to: logs.record
-        policies: [reconnaissance]
+        policies: [openp41ge/reconnaissance]
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
@@ -1065,7 +1099,7 @@ cases:
         instructions: Check last night's logs.
         tools: [logs]
         record_to: logs.record
-        policies: [reconnaissance]
+        policies: [openp41ge/reconnaissance]
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
@@ -1098,7 +1132,7 @@ cases:
         instructions: Check last night's logs.
         tools: [logs]
         record_to: logs.record
-        policies: [reconnaissance]
+        policies: [openp41ge/reconnaissance]
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
@@ -1132,7 +1166,7 @@ cases:
         instructions: Check last night's logs.
         tools: [logs]
         record_to: logs.record
-        policies: [reconnaissance]
+        policies: [openp41ge/reconnaissance]
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
@@ -1166,7 +1200,7 @@ cases:
         instructions: Check last night's logs.
         tools: [logs]
         record_to: logs.record
-        policies: [reconnaissance]
+        policies: [openp41ge/reconnaissance]
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
@@ -1200,7 +1234,7 @@ cases:
         instructions: Check last night's logs.
         tools: [logs]
         record_to: logs.record
-        policies: [reconnaissance]
+        policies: [openp41ge/reconnaissance]
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:
@@ -1235,7 +1269,7 @@ cases:
         tools: [logs]
         schedule: {cron: "0 5 * * *", message: "Again."}
         record_to: logs.record
-        policies: [reconnaissance]
+        policies: [openp41ge/reconnaissance]
         keep: {tool_results: false}
         latest_only: [logs.read_entries]
         triggers:

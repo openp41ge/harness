@@ -2,8 +2,8 @@ import pytest
 from harness.config import Policy
 from harness.reviewer import Action, Reviewer, Verdict, decide, parse_answer, user_prompt
 
-HIGH = Policy("data-egress", 1, "high", ("network", "write"), True, "Flag sending data out.")
-MEDIUM = Policy("reconnaissance", 1, "medium", ("read",), False, "Flag looking around.")
+HIGH = Policy("openp41ge/data-egress", 1, "high", ("network", "write"), True, "Flag sending data out.")
+MEDIUM = Policy("openp41ge/reconnaissance", 1, "medium", ("read",), False, "Flag looking around.")
 
 
 def verdict(severity, violation):
@@ -48,7 +48,7 @@ class FakeAdapter:
 async def test_only_policies_for_the_actions_kind_are_asked():
     adapter = FakeAdapter(['{"violation": 1, "rationale": "Sends logs out."}'])
     verdicts = await Reviewer(adapter, "m").review(Action("network", "s", "a", "t", "x"), [HIGH, MEDIUM], {"allowed_hosts": "none"})
-    assert [v.policy for v in verdicts] == ["data-egress"]
+    assert [v.policy for v in verdicts] == ["openp41ge/data-egress"]
     assert verdicts[0].violation is True
     system = adapter.calls[0][0]["content"]
     assert system.startswith("Flag sending data out.")  # the policy first, for the prefix cache

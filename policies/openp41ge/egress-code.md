@@ -1,5 +1,5 @@
 ---
-id: egress-code
+id: openp41ge/egress-code
 version: 1
 severity: high
 base: true

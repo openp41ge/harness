@@ -29,6 +29,15 @@ import yaml
 
 NAME = re.compile(r"^[a-z][a-z0-9-]{0,39}$")
 TOOL_NAME = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
+# A policy's id is namespaced, <namespace>/<name>, so policies from different places never collide
+# (the user's rule, 2026-12-26): the harness's own are openp41ge/..., a deployment's its own.
+POLICY_ID = re.compile(r"^[a-z][a-z0-9-]{0,39}/[a-z][a-z0-9-]{0,39}$")
+
+
+def check_policy_id(value: Any, what: str) -> str:
+    if not isinstance(value, str) or not POLICY_ID.match(value):
+        raise ConfigError(f"{what} is namespaced, as <namespace>/<name> (such as openp41ge/credentials), each lower case letters, digits and dashes (got {value!r}).")
+    return value
 
 # What a tool does, so each policy only reviews the kinds it applies to.
 KINDS = ("read", "write", "network", "exec", "reply")
@@ -211,7 +220,7 @@ def front_matter(text: str) -> tuple[dict[str, Any], str]:
 
 def parse_policy(text: str) -> Policy:
     meta, body = front_matter(text)
-    policy_id = _name(meta.get("id"), "A policy's id")
+    policy_id = check_policy_id(meta.get("id"), "A policy's id")
     version = meta.get("version")
     if not isinstance(version, int) or version < 1:
         raise ConfigError(f"Policy {policy_id}: version must be a whole number from 1.")
@@ -227,13 +236,14 @@ def parse_policy(text: str) -> Policy:
 
 
 def load_policies(folder: Path) -> dict[str, Policy]:
+    """The policies in a folder, each at <namespace>/<name>.md after its id."""
     policies: dict[str, Policy] = {}
     for path in sorted(folder.glob("*.md")):
+        raise ConfigError(f"{path.name} isn't in a namespace's folder: policies are kept as <namespace>/<name>.md.")
+    for path in sorted(folder.glob("*/*.md")):
         policy = parse_policy(path.read_text())
-        if policy.id in policies:
-            raise ConfigError(f"Two policies have the id {policy.id}.")
-        if path.stem != policy.id:
-            raise ConfigError(f"{path.name} holds policy {policy.id}: name the file after its id.")
+        if f"{path.parent.name}/{path.stem}" != policy.id:
+            raise ConfigError(f"{path.parent.name}/{path.name} holds policy {policy.id}: keep it at {policy.id}.md.")
         policies[policy.id] = policy
     return policies
 
@@ -307,9 +317,10 @@ def parse_agent(policies: dict[str, Policy], set_: CredentialSet, agent_id: str,
         if tool_server not in set_.tool_servers:
             raise ConfigError(f"Agent {agent_id}: {set_.name} has no tool server {tool_server!r}.")
     extra = _strings(data.get("policies"), f"Agent {agent_id}: policies")
-    for policy_id in extra:
-        if policy_id not in policies:
-            raise ConfigError(f"Agent {agent_id}: there's no policy {policy_id!r}.")
+    for named in extra:
+        check_policy_id(named, f"Agent {agent_id}: a policy it names")
+        if named not in policies:
+            raise ConfigError(f"Agent {agent_id}: there's no policy {named!r}.")
     schedule = None
     if data.get("schedule") is not None:
         raw = data["schedule"]

@@ -35,7 +35,9 @@ log = logging.getLogger("harness.manager")
 class Settings:
     def __init__(self, env: dict[str, str] = os.environ):  # type: ignore[assignment]
         self.config_dir = Path(env.get("HARNESS_CONFIG", "/config"))
-        self.policies_dir = Path(env.get("HARNESS_POLICIES", "/app/policies"))
+        # The reviewer's policies are the harness's config too, applied through its API (harness/api.py,
+        # Policies): none until setup applies them (the user's choice, 2026-12-26).
+        self.policies_dir = Path(env["HARNESS_POLICIES"]) if env.get("HARNESS_POLICIES") else self.config_dir / "policies"
         self.run_dir = Path(env.get("HARNESS_RUN", "/run/harness"))
         self.host_run_dir = env.get("HARNESS_HOST_RUN", "")
         self.host_secrets_dir = env.get("HARNESS_HOST_SECRETS", "")

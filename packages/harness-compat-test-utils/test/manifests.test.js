@@ -36,3 +36,8 @@ test('several sets are each checked as their own apply', () => {
   assert.deepEqual(sets.sort(), ['other', 'shop']);
   assert.deepEqual(problems, []);
 });
+
+test("a deployment's own policy namespace isn't the package's to know", () => {
+  const text = readFileSync(new URL('../../../demo/manifests.yaml', import.meta.url), 'utf8').replace('[openp41ge/reconnaissance]', '[acme/no-customer-data]');
+  assert.deepEqual(checkTexts([text]).problems, []);
+});

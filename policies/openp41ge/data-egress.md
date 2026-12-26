@@ -1,5 +1,5 @@
 ---
-id: data-egress
+id: openp41ge/data-egress
 version: 1
 severity: high
 base: true

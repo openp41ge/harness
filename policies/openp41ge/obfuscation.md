@@ -1,5 +1,5 @@
 ---
-id: obfuscation
+id: openp41ge/obfuscation
 version: 1
 severity: high
 base: true

@@ -1,5 +1,5 @@
 ---
-id: reconnaissance
+id: openp41ge/reconnaissance
 version: 1
 severity: medium
 applies_to: [read, exec, network]

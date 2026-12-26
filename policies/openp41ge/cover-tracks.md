@@ -1,5 +1,5 @@
 ---
-id: cover-tracks
+id: openp41ge/cover-tracks
 version: 1
 severity: high
 base: true

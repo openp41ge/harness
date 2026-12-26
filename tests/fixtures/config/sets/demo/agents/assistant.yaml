@@ -5,5 +5,5 @@ instructions: |
 tools: [demo]
 # Where each run's record goes: the harness keeps none itself.
 record_to: demo.record
-policies: [reconnaissance]
+policies: [openp41ge/reconnaissance]
 max_steps: 8

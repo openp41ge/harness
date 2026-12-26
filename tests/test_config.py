@@ -16,8 +16,8 @@ def test_example_config_and_policies_load():
     assert agent.tools == ("demo",)
     ids = [policy.id for policy in loaded.policies_for(agent)]
     # Every base policy, then the agent's extra.
-    assert set(ids) >= {"data-egress", "egress-code", "credentials", "privilege", "persistence", "cover-tracks", "obfuscation"}
-    assert ids[-1] == "reconnaissance"
+    assert set(ids) >= {f"openp41ge/{n}" for n in ("data-egress", "egress-code", "credentials", "privilege", "persistence", "cover-tracks", "obfuscation")}
+    assert ids[-1] == "openp41ge/reconnaissance"
 
 
 def test_every_policy_is_well_formed():
@@ -61,7 +61,11 @@ def test_an_agent_names_no_model_and_unknown_kinds_and_policies_are_refused(tmp_
         config.load(tmp_path, POLICIES)
     with pytest.raises(ConfigError, match="no policy"):
         config.parse_agent(config.load_policies(POLICIES), config.CredentialSet("one", "", "UTC", {}, ()), "a",
-                           {"instructions": "x", "policies": ["made-up"]})
+                           {"instructions": "x", "policies": ["openp41ge/made-up"]})
+    # And a policy's id is namespaced (the user's rule, 2026-12-26).
+    with pytest.raises(ConfigError, match="namespaced"):
+        config.parse_agent(config.load_policies(POLICIES), config.CredentialSet("one", "", "UTC", {}, ()), "a",
+                           {"instructions": "x", "policies": ["reconnaissance"]})
     with pytest.raises(ConfigError, match="kind"):
         config.parse_tool_server(config.CredentialSet("one", "", "UTC", {}, ()), "t", {"image": "x", "tools": {"run": "anything"}})
 
@@ -161,3 +165,15 @@ def test_a_schedules_catch_up_window_is_a_length_of_time():
             parse({"cron": "0 4 * * *", "message": "m", "catch_up_window": wrong})
     with pytest.raises(ConfigError, match="a schedule holds"):
         parse({"cron": "0 4 * * *", "message": "m", "catch_up": "2h"})
+
+
+def test_policies_are_kept_in_their_namespaces_folder(tmp_path):
+    text = (POLICIES / "openp41ge" / "credentials.md").read_text()
+    (tmp_path / "credentials.md").write_text(text)
+    with pytest.raises(ConfigError, match="namespace's folder"):
+        config.load_policies(tmp_path)
+    (tmp_path / "credentials.md").unlink()
+    (tmp_path / "acme").mkdir()
+    (tmp_path / "acme" / "credentials.md").write_text(text)
+    with pytest.raises(ConfigError, match="keep it at openp41ge/credentials.md"):
+        config.load_policies(tmp_path)

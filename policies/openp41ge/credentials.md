@@ -1,5 +1,5 @@
 ---
-id: credentials
+id: openp41ge/credentials
 version: 1
 severity: high
 base: true

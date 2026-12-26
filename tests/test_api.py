@@ -235,3 +235,42 @@ def test_a_public_image_named_by_its_digest_is_pulled_with_no_login(harness):
     answer = harness.client.put(f"{V1}/sets/shop", content=text, headers=harness.admin)
     assert answer.status_code == 200, answer.text
     assert harness.pulled == [(DIGEST, None)]
+
+
+def policy(policy_id: str, base: bool = False) -> str:
+    return f"---\nid: {policy_id}\nversion: 1\nseverity: high\nbase: {str(base).lower()}\napplies_to: [read]\n---\nFlag reading what the task doesn't need.\n"
+
+
+def test_policies_are_applied_by_the_admin_alone(tmp_path):
+    h = Harness(tmp_path)
+    folder = h.config_dir / "policies"
+    h.configs.policies_dir = folder
+    assert h.client.get(f"{V1}/policies", headers=h.admin).json() == {"policies": []}
+    # A set's token reads them, but can't change them: no set weakens the rules it's held to.
+    assert h.client.post(f"{V1}/sets", json={"name": "shop"}, headers=h.admin).status_code == 201
+    token = h.set_token("shop")
+    assert h.client.put(f"{V1}/policies/acme/peek", content=policy("acme/peek"), headers=token).status_code == 403
+    answer = h.client.put(f"{V1}/policies/acme/peek?dryRun=true", content=policy("acme/peek"), headers=h.admin)
+    assert answer.json() == {"policy": "acme/peek", "change": "added", "dry_run": True} and not folder.exists()
+    assert h.client.put(f"{V1}/policies/acme/peek", content=policy("acme/peek"), headers=h.admin).json()["change"] == "added"
+    assert h.client.put(f"{V1}/policies/acme/peek", content=policy("acme/peek"), headers=h.admin).json()["change"] == "unchanged"
+    assert (folder / "acme" / "peek.md").is_file()
+    assert [p["id"] for p in h.client.get(f"{V1}/policies", headers=token).json()["policies"]] == ["acme/peek"]
+    assert h.client.get(f"{V1}/policies/acme/peek", headers=token).text == policy("acme/peek")
+    # Its id must be the one it's put at, and namespaced.
+    assert h.client.put(f"{V1}/policies/acme/other", content=policy("acme/peek"), headers=h.admin).status_code == 400
+    assert h.client.put(f"{V1}/policies/acme/peek", content=policy("peek"), headers=h.admin).status_code == 400
+
+
+def test_a_policy_an_agent_names_isnt_removed(tmp_path):
+    h = Harness(tmp_path)
+    h.configs.policies_dir = h.config_dir / "policies"
+    h.client.put(f"{V1}/policies/acme/peek", content=policy("acme/peek"), headers=h.admin)
+    assert h.client.post(f"{V1}/sets", json={"name": "shop"}, headers=h.admin).status_code == 201
+    text = SHOP.replace("  pull_secret: registry\n", "").replace("  record_to: logs.record\n", "  record_to: logs.record\n  policies: [acme/peek]\n")
+    assert h.client.put(f"{V1}/sets/shop", content=text, headers=h.admin).status_code == 200
+    answer = h.client.delete(f"{V1}/policies/acme/peek", headers=h.admin)
+    assert answer.status_code == 409 and "acme/peek" in answer.json()["detail"]
+    h.client.put(f"{V1}/sets/shop", content=text.replace("  policies: [acme/peek]\n", ""), headers=h.admin)
+    assert h.client.delete(f"{V1}/policies/acme/peek", headers=h.admin).json() == {"removed": "acme/peek"}
+    assert not (h.config_dir / "policies" / "acme").exists()
