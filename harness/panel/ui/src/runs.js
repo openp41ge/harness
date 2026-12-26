@@ -78,19 +78,22 @@ const note = (at, body, tone = "text-base-content/60") => html`
   </div>`;
 
 // Written out in full so Tailwind keeps them (see app.css).
-const gateTones = { allow: "border-success", flag: "border-warning", hold: "border-error", refused: "border-error" };
+// Any finding stops the run (the user's choice, 2026-12-26): no holds, nothing to approve.
+const gateTones = { allow: "border-success", stop: "border-error", refused: "border-error" };
 const gateSays = {
   allow: "Allowed: posted.",
-  flag: "Flagged: posted, and marked for you to look at.",
-  hold: "Held: waits for your approval before it's posted.",
+  stop: "Stopped the run: not posted, and nothing more was done.",
   refused: "Refused: not posted.",
 };
 // What came into the agent (the user's rule, 2026-12-26: everything in and out is reviewed).
 const resultSays = {
   allow: "Allowed: the agent reads it.",
-  flag: "Suspicious: the agent still reads it, and every review after this is told.",
-  hold: "Held: kept from the agent until you decide.",
+  stop: "Stopped the run: the agent never read it, and nothing more was done.",
 };
+// What a stopped run was stopped at.
+const stoppedAt = { tool_call: "a tool call", connections: "what a tool connected to", result: "what a tool returned", reply: "the agent's reply" };
+const stopSays = (stopped) => `Stopped at ${stoppedAt[stopped.what] ?? stopped.what}${stopped.tool ? ` (${stopped.tool})` : ""}, `
+  + `by ${stopped.policies.join(", ") || "its review"}. Nothing more was done.`;
 
 /**
  * The review's row, a gate between what the agent sent and its being posted, full width. Choosing
@@ -102,17 +105,17 @@ function gate(at, what, decision, review, hash = "", open = false, extra = "", s
   const body = html`
     <span class="min-w-0 flex-1">
       <span class="flex flex-wrap items-center gap-2 text-sm"><span class="font-semibold">Review</span><span class="opacity-70">${what}</span></span>
-      <span class="block text-xs mt-0.5 ${decision === "allow" ? "" : decision === "flag" ? "text-warning" : "text-error"}">${says[decision] ?? decision}
+      <span class="block text-xs mt-0.5 ${decision === "allow" ? "" : "text-error"}">${says[decision] ?? decision}
         ${review?.length ? html`<span class="opacity-70">${fine} of ${review.length} policies found nothing.</span>` : ""}
         <time class="opacity-60 ml-1">${when(at)}</time></span>
       ${extra}
     </span>
     ${badge(decision)}
     ${hash ? html`<span class="text-base-content/40" aria-hidden="true">›</span>` : ""}`;
-  // A flag or a hold stands out: a solid border and a tinted card, not only a dashed one.
+  // A finding stands out: a solid border and a tinted card, not only a dashed one.
   const loud = decision !== "allow";
   const shape = `my-3 flex w-full items-center gap-3 rounded-box border-2 ${loud ? "" : "border-dashed"} ${gateTones[decision] ?? "border-base-300"} px-4 py-3`;
-  const fill = !loud ? "bg-base-100" : decision === "flag" ? "bg-warning/10" : "bg-error/10";
+  const fill = loud ? "bg-error/10" : "bg-base-100";
   return hash
     ? html`<a class="${shape} ${open ? "bg-base-300" : `${fill} hover:bg-base-300/60`}" href="#${hash}" aria-current=${open ? "true" : "false"}>${body}</a>`
     : html`<div class="${shape} ${fill}">${body}</div>`;
@@ -128,9 +131,8 @@ const netList = (connections) => html`<ul class="text-xs font-mono mt-1 space-y-
 const posted = (call, at) => fromAgent(html`Posted to <span class="font-mono">${call.tool}</span> (${call.kind})`, at,
   call.arguments == null ? notKept(call, "arguments", "Arguments") : args(call.arguments));
 
-function conversation(events, setName, pending, base, openReview) {
+function conversation(events, base, openReview) {
   const calls = new Map(events.filter((e) => e.type === "tool_call").map((e) => [e.id, e]));
-  const helds = new Map(events.filter((e) => e.type === "held").map((e) => [e.approval, e]));
   const review = (index) => (base ? [`${base}/review/${index}`, String(index) === openReview] : ["", false]);
   return events.map((event, index) => {
     switch (event.type) {
@@ -156,22 +158,9 @@ function conversation(events, setName, pending, base, openReview) {
       }
       case "tool_call":
         return html`${gate(event.at, html`of <span class="font-mono">${event.tool}</span>`, event.decision, event.review, ...review(index))}
-          ${event.decision === "hold" ? "" : posted(event, event.at)}`;
-      case "held": {
-        const waiting = pending.find((a) => a.id === event.approval);
-        return waiting ? html`<div class="w-full -mt-2 mb-3 px-4">
-          <harness-decide .set=${setName} .approval=${waiting.id}></harness-decide></div>` : "";
-      }
-      case "approval": {
-        const held = helds.get(event.approval);
-        const call = calls.get(held?.id);
-        const approved = event.status === "approved";
-        // Held after it ran, for what it connected to: approved, its result goes on to the agent.
-        if (held?.withheld) return note(event.at, html`${badge(event.status)} ${event.by ? `by ${event.by}` : ""}
-          · ${approved ? "its result goes on to the agent" : "its result is withheld from the agent"}`);
-        return html`${note(event.at, html`${badge(event.status)} ${event.by ? `by ${event.by}` : ""}`)}
-          ${approved && call ? posted(call, event.at) : ""}`;
-      }
+          ${event.decision === "allow" ? posted(event, event.at) : ""}`;
+      case "stopped":
+        return note(event.at, html`${badge("stopped")} ${stopSays(event)}`, "text-error");
       case "result_review":
         return gate(event.at, html`of what <span class="font-mono">${event.tool}</span> returned`, event.decision, event.review, ...review(index), "", resultSays);
       case "connections_review":
@@ -191,7 +180,7 @@ function conversation(events, setName, pending, base, openReview) {
       }
       case "reply":
         return html`${gate(event.at, "of the reply", event.decision, event.review, ...review(index))}
-          ${fromAgent(html`Agent replied${event.decision === "allow" ? "" : html` <span class="text-warning">· flagged by its review</span>`}`, event.at,
+          ${fromAgent(html`Agent replied${event.decision === "allow" ? "" : html` <span class="text-error">· stopped by its review, not posted</span>`}`, event.at,
             event.content == null ? notKept(event, "content", "Reply") : markdown(event.content))}`;
       case "refused":
         return gate(event.at, html`of <span class="font-mono">${event.tool}</span>`, "refused", null, "", false, html`<span class="block text-xs text-error mt-1">${event.reason}</span>`);
@@ -217,10 +206,7 @@ class Run extends Page {
     this.inPanel = false;
   }
 
-  async load() {
-    const [record, { pending }] = await Promise.all([api(`/api/sets/${this.set}/runs/${this.run}`), api("/api/approvals")]);
-    return { ...record, pending };
-  }
+  load() { return api(`/api/sets/${this.set}/runs/${this.run}`); }
 
   refreshEvery() { return this.data?.live ? 3000 : 0; }
 
@@ -230,31 +216,27 @@ class Run extends Page {
     return html`
       <div class="flex flex-wrap items-center gap-3 mb-2"><span class="font-semibold">${run.set} / ${run.agent}</span>${runBadges(run)}</div>
       ${muted(`Started ${when(run.started)} ${startedBy(run.trigger)}${run.finished ? `, ended ${when(run.finished)}` : ""}. Model ${run.model || "not known"}.`)}
-      ${field("Counts", `${c.model_calls} model calls, ${c.tool_calls} tool calls, ${c.held} held, ${c.flagged} flagged, ${c.refused} refused. `
+      ${run.stopped ? html`<div role="alert" class="alert alert-error alert-soft my-3 text-sm">${stopSays(run.stopped)} <time>${when(run.stopped.at)}</time></div>` : ""}
+      ${field("Counts", `${c.model_calls} model calls, ${c.tool_calls} tool calls, ${c.refused} refused. `
         + `${c.prompt_tokens} tokens in, ${c.completion_tokens} out.`)}
-      ${run.approvals.length ? field("Held for approval", html`<ul class="text-sm space-y-1 mt-1">${run.approvals.map((a) => html`
-        <li>${badge(a.status)} ${a.kind} held <time>${when(a.held)}</time> by ${a.policies.join(", ") || "its review"}${a.by ? `, decided by ${a.by}` : ""}${a.decided ? html` <time>${when(a.decided)}</time>` : ""}</li>`)}</ul>`) : ""}
       <div role="note" class="alert alert-soft my-4 text-sm">This run has ended, and the harness keeps only its who, what and when.
         What it read and said is in its business's own record.</div>`;
   }
 
   // (Nothing to send it: a run comes from its trigger, never a prompt; the user's choice, 2026-12-25.)
-  view({ run, events, pending, past }) {
+  view({ run, events, past }) {
     if (past) return this.past(run);
     const c = run.counts;
-    const found = c.held + c.flagged;
     return html`
       ${this.inPanel
         ? html`<div class="flex flex-wrap items-center gap-3 mb-2"><span class="font-semibold">${run.set} / ${run.agent}</span>${badge(run.status)}</div>`
         : heading(`${run.set} / ${run.agent}`, badge(run.status))}
-      ${muted(`Started ${when(run.started)} ${startedBy(run.trigger)}. ${c.model_calls} model calls, ${c.tool_calls} tool calls, ${c.held} held, `
-        + `${c.flagged} flagged, ${c.refused} refused. ${c.prompt_tokens} tokens in, ${c.completion_tokens} out.`)}
+      ${muted(`Started ${when(run.started)} ${startedBy(run.trigger)}. ${c.model_calls} model calls, ${c.tool_calls} tool calls, `
+        + `${c.refused} refused. ${c.prompt_tokens} tokens in, ${c.completion_tokens} out.`)}
       ${alertBox(run.error)}
-      ${found ? html`<div role="alert" class="alert ${c.held ? "alert-error" : "alert-warning"} alert-soft my-3 text-sm">
-        Its reviews found something: ${[c.held && `${c.held} held for approval`, c.flagged && `${c.flagged} flagged`].filter(Boolean).join(", ")}.
-        Look for the ${c.held ? "red and orange" : "orange"} cards below.</div>` : ""}
+      ${run.stopped ? html`<div role="alert" class="alert alert-error alert-soft my-3 text-sm">${stopSays(run.stopped)} Look for the red card below.</div>` : ""}
       <div class="my-4 rounded-box border border-base-300 bg-base-200 px-4 py-3">
-        ${conversation(events, this.set, pending, this.base, this.review)}
+        ${conversation(events, this.base, this.review)}
       </div>`;
   }
 }

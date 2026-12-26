@@ -1,5 +1,5 @@
 """The manager: plain code that reads configs, starts agents' and tool servers' containers,
-reviews every action, holds what needs approval, and hands every event to the record tool each
+reviews everything into and out of each agent, stops a run at any finding, and hands every event to the record tool each
 agent names. It holds no model, never runs anything a model wrote, and keeps nothing of
 businesses' runs: its only state is its config (the user's rule, 2026-12-24).
 
@@ -18,7 +18,7 @@ from typing import Any
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from . import api as config_api
 from . import config as configuration
@@ -74,7 +74,6 @@ class Settings:
             raise SystemExit(f"Set {' and '.join(missing)}: the agents' model and the reviewer's, and their servers, which the deployment chooses.")
         self.token = env.get("HARNESS_MANAGER_TOKEN", "")
         self.max_concurrent = int(env.get("HARNESS_MAX_CONCURRENT", "4"))
-        self.hold_seconds = int(env.get("HARNESS_HOLD_SECONDS", "3600"))
         # How long an ended run stays in memory for the panel to show how it ended.
         self.linger_seconds = int(env.get("HARNESS_LINGER_SECONDS", "600"))
         # How many days the run log keeps each run's who, what and when (harness/runlog.py), 0 for
@@ -89,11 +88,6 @@ class Settings:
 
 class DrainBody(BaseModel):
     on: bool
-
-
-class DecisionBody(BaseModel):
-    approve: bool
-    by: str = Field(default="panel", max_length=80)
 
 
 def create_app(settings: Settings, engine: RunEngine | None = None, client: httpx.AsyncClient | None = None) -> FastAPI:
@@ -114,7 +108,7 @@ def create_app(settings: Settings, engine: RunEngine | None = None, client: http
             state["engine"] = RunEngine(
                 load, Memory(settings.linger_seconds), model, settings.model, Reviewer(reviewer_adapter, settings.reviewer_model),
                 Launcher(settings.image, settings.host_run_dir, settings.host_secrets_dir, settings.model), MCPTools(), settings.run_dir,
-                max_concurrent=settings.max_concurrent, hold_seconds=settings.hold_seconds,
+                max_concurrent=settings.max_concurrent,
                 state=State(settings.state_dir), egress=Link(settings.egress_control),
                 runlog=RunLog(settings.state_dir, settings.run_log_days),
             )
@@ -246,19 +240,6 @@ def create_app(settings: Settings, engine: RunEngine | None = None, client: http
             raise HTTPException(404, "That run isn't held any more, nor in the run log. Its record is with its business.")
         return {"run": meta, "events": run_engine().memory.events(set_name, run_id), "live": run_id in run_engine().live}
 
-    @app.get("/api/approvals", dependencies=[Depends(authorised)])
-    def approvals() -> dict[str, Any]:
-        memory = run_engine().memory
-        return {"pending": memory.approvals("pending"), "recent": memory.approvals(limit=50)}
-
-    @app.post("/api/sets/{set_name}/approvals/{approval_id}", dependencies=[Depends(authorised)])
-    def decide(set_name: str, approval_id: str, body: DecisionBody) -> dict[str, Any]:
-        try:
-            run_engine().decide(set_name, approval_id, body.approve, body.by)
-        except RunError as error:
-            raise problem(error) from None
-        return {"decided": True}
-
     # Draining, before a deploy (harness/drain.py): live runs finish, nothing new starts, and
     # schedules that come due are held until the manager's back (the user's choice, 2026-12-26).
     @app.get("/api/drain", dependencies=[Depends(authorised)])
@@ -275,7 +256,7 @@ def create_app(settings: Settings, engine: RunEngine | None = None, client: http
 
     @app.get("/api/health", dependencies=[Depends(authorised)])
     async def health() -> dict[str, Any]:
-        result: dict[str, Any] = {"live_runs": len(run_engine().live), "held": len(run_engine().holds), "draining": run_engine().draining}
+        result: dict[str, Any] = {"live_runs": len(run_engine().live), "draining": run_engine().draining}
         try:
             result["model"] = await run_engine().model.models()
         except Exception as error:

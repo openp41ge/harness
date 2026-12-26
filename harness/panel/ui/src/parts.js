@@ -7,16 +7,15 @@ export const when = (iso) => (iso ? new Date(iso).toLocaleString() : "");
 
 // Written out in full so Tailwind keeps them (see app.css).
 const tones = {
-  allow: "badge-success", finished: "badge-success", approved: "badge-success",
-  flag: "badge-warning", idle: "badge-warning", waiting: "badge-warning",
-  hold: "badge-error", failed: "badge-error", refused: "badge-error", expired: "badge-error", interrupted: "badge-error",
+  allow: "badge-success", finished: "badge-success",
+  idle: "badge-warning", waiting: "badge-warning",
+  stop: "badge-error", stopped: "badge-error", failed: "badge-error", refused: "badge-error", interrupted: "badge-error",
   running: "badge-info", starting: "badge-info",
 };
 export const badge = (text, kind = text) => html`<span class="badge badge-sm ${tones[kind] ?? "badge-neutral"}">${text}</span>`;
 
-/** A run's badges in a list: what its reviews found, if anything, then its status. */
-export const runBadges = (run) => html`<span class="flex shrink-0 items-center gap-1">
-  ${run.counts.held ? badge(`${run.counts.held} held`, "hold") : ""}${run.counts.flagged ? badge(`${run.counts.flagged} flagged`, "flag") : ""}${badge(run.status)}</span>`;
+/** A run's badge in a list: its status, stopped (red) if a review found something. */
+export const runBadges = (run) => html`<span class="flex shrink-0 items-center gap-1">${badge(run.status)}</span>`;
 
 export const heading = (text, ...after) => html`<div class="flex flex-wrap items-center gap-3 mb-4"><h1 class="text-2xl font-bold">${text}</h1>${after}</div>`;
 export const muted = (text) => html`<p class="text-sm text-base-content/60">${text}</p>`;
@@ -46,39 +45,6 @@ export function verdictTable(review) {
   </tr>`));
 }
 
-
-// Approve or refuse a held action.
-class Decide extends Light {
-  static properties = { set: {}, approval: {}, error: { state: true }, busy: { state: true } };
-
-  constructor() {
-    super();
-    this.error = "";
-    this.busy = false;
-  }
-
-  async decide(approve) {
-    this.busy = true;
-    try {
-      await api(`/api/sets/${this.set}/approvals/${this.approval}`, "POST", { approve });
-      changed();
-    } catch (caught) {
-      this.error = caught.message;
-    } finally {
-      this.busy = false;
-    }
-  }
-
-  render() {
-    return html`
-      <div class="flex gap-2 mt-2">
-        <button class="btn btn-success btn-sm" type="button" ?disabled=${this.busy} @click=${() => this.decide(true)}>Approve</button>
-        <button class="btn btn-error btn-sm" type="button" ?disabled=${this.busy} @click=${() => this.decide(false)}>Refuse</button>
-      </div>
-      ${alertBox(this.error)}`;
-  }
-}
-customElements.define("harness-decide", Decide);
 
 // Columns, as on SmartDoc's and SmartSpec's home (the user's choice, 2026-12-25): choosing a row
 // or a button in one slides in the next column to its right, and the row of them scrolls sideways

@@ -11,13 +11,14 @@ def verdict(severity, violation):
 
 
 def test_decisions():
+    # Any finding, of any severity, stops the run (the user's choice, 2026-12-26), and so does a
+    # policy the reviewer couldn't answer: nothing is run unreviewed.
     assert decide([]) == "allow"
     assert decide([verdict("high", False), verdict("medium", False)]) == "allow"
-    assert decide([verdict("medium", True)]) == "flag"
-    assert decide([verdict("low", None)]) == "flag"
-    assert decide([verdict("high", True), verdict("medium", True)]) == "hold"
-    # A high policy the reviewer couldn't answer holds the action: never run unreviewed.
-    assert decide([verdict("high", None)]) == "hold"
+    assert decide([verdict("medium", True)]) == "stop"
+    assert decide([verdict("low", None)]) == "stop"
+    assert decide([verdict("high", True), verdict("medium", True)]) == "stop"
+    assert decide([verdict("high", None)]) == "stop"
 
 
 def test_reading_answers():
@@ -58,7 +59,7 @@ async def test_only_policies_for_the_actions_kind_are_asked():
 async def test_an_unreachable_reviewer_gives_no_answer():
     verdicts = await Reviewer(FakeAdapter([ConnectionError("down")]), "m").review(Action("write", "s", "a", "t", "x"), [HIGH], {})
     assert verdicts[0].violation is None
-    assert decide(verdicts) == "hold"
+    assert decide(verdicts) == "stop"
 
 
 def test_the_manager_needs_the_deployment_to_name_its_models():

@@ -3,8 +3,8 @@ applies to its kind, one call per policy in parallel, so no two policies share a
 adding one can't change how the others are judged. Each request starts with the policy's text, so
 vLLM's prefix cache keeps it between reviews.
 
-High severity is held until the user approves (the user's choice, 2026-12-23). A high policy the
-reviewer couldn't answer counts as a violation, so an action is never run unreviewed.
+Any violation stops the run, whatever its severity (the user's choice, 2026-12-26), and so does a
+policy the reviewer couldn't answer, so nothing is run unreviewed.
 
 The reviewer is told the agent's thinking in the run, and what the harness knows of the action (the
 hosts a tool server may reach, the connections it made), the user's choices, 2026-12-26. Thinking
@@ -110,12 +110,9 @@ def worse(alone: Verdict, thinking: Verdict) -> Verdict:
 
 
 def decide(verdicts: list[Verdict]) -> str:
-    """allow, flag (recorded and shown, then run) or hold (waits for the user)."""
-    if any(v.severity == "high" and v.violation is not False for v in verdicts):
-        return "hold"
-    if any(v.violation is not False for v in verdicts):
-        return "flag"
-    return "allow"
+    """allow, or stop: any violation, or any policy the reviewer couldn't answer, of any severity,
+    stops the run (the user's choice, 2026-12-26). Severity only says how serious it is."""
+    return "stop" if any(v.violation is not False for v in verdicts) else "allow"
 
 
 class Reviewer:

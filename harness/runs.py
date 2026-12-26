@@ -7,9 +7,11 @@ choice, 2026-12-26: a single prompt, set by the user, beside its tools and polic
 The agent's container has no network. Its only way out is a Unix socket in a folder of its own,
 speaking JSON lines. The manager keeps the conversation itself, so the record can't be forged
 from inside the container: the agent can ask for the model's next step, ask for a tool call the
-model actually made, and say it's done. Each tool call is reviewed against the agent's policies
-before it runs, and a high-severity flag holds it until the user approves (the user's choice,
-2026-12-23).
+model actually made, and say it's done. Everything into the agent and out of it is reviewed against
+its policies: each tool call before it runs, what it connected to and what it returned before the
+agent reads it, and its reply. Any finding stops the run at once (the user's choice, 2026-12-26: the
+harness is the wrong place to make approval decisions, so a security risk stops everything and
+nothing more is done): no holds, no approvals. The run ends as stopped, saying what and why.
 
 Containers start only when a trigger needs them (the user's choice, 2026-12-25): the agent's tool
 servers first, each waited for until its healthcheck answers, then the agent's own, thrown away
@@ -30,7 +32,7 @@ import json
 import logging
 import shutil
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 from zoneinfo import ZoneInfo
@@ -81,8 +83,7 @@ class LiveRun:
     thoughts: list[str] = field(default_factory=list)  # the model's thinking, a step each, for the reviewer
     egress_addresses: dict[str, str] = field(default_factory=dict)  # a tool server with egress -> its address
     tool_servers: list[Any] = field(default_factory=list)  # those it took up, each released as it ends
-    warnings: list[str] = field(default_factory=list)  # tool results flagged: told to the reviews after them
-    approvals: list[dict[str, Any]] = field(default_factory=list)  # each hold's facts, for the run log
+    stopped: dict[str, Any] | None = None  # what stopped it, if a review found something
     connections: list[dict[str, Any]] = field(default_factory=list)  # what its tool servers reached, this run
 
 
@@ -101,14 +102,6 @@ THINKING_LIMIT = 6000  # characters of an agent's thinking a review is told, the
 # A tool result is reviewed in pieces of this many characters, at most this many pieces.
 RESULT_PIECE = 12000
 RESULT_PIECES = 4
-
-
-def warned(live: "LiveRun") -> str:
-    """The tool results flagged so far in the run, for the reviews after them: facts the harness
-    recorded, as what came into the agent bears on what it does next."""
-    if not live.warnings:
-        return ""
-    return "Earlier in this run, what tools returned to the agent was flagged:\n" + "\n".join(f"- {w}" for w in live.warnings[-10:])
 
 
 def worst(verdicts: tuple[Verdict, ...]) -> Verdict:
@@ -185,7 +178,6 @@ class RunEngine:
         tools: Any,
         run_dir: Path,
         max_concurrent: int = 4,
-        hold_seconds: int = 3600,
         connect_seconds: int = 60,
         max_run_seconds: int = 7200,
         state: Any = None,
@@ -213,11 +205,9 @@ class RunEngine:
         self.tool_locks: dict[tuple[str, str], asyncio.Lock] = {}
         self.run_dir = run_dir
         self.slots = asyncio.Semaphore(max_concurrent)
-        self.hold_seconds = hold_seconds
         self.connect_seconds = connect_seconds
         self.max_run_seconds = max_run_seconds
         self.live: dict[str, LiveRun] = {}
-        self.holds: dict[str, tuple[dict[str, Any], asyncio.Future]] = {}
         self.tasks: set[asyncio.Task] = set()
         # Its own running state, kept on the host (harness/state.py), and whether it's draining for a
         # deploy: finishing what's live and starting nothing new (the user's choice, 2026-12-26).
@@ -255,15 +245,6 @@ class RunEngine:
         task.add_done_callback(self.tasks.discard)
         return meta
 
-    def decide(self, set_name: str, approval_id: str, approve: bool, by: str) -> None:
-        held = self.holds.get(approval_id)
-        if not held or held[0]["set"] != set_name:
-            raise RunError("That action is no longer waiting.")
-        approval, future = held
-        approval["decided_by"] = by
-        if not future.done():
-            future.set_result("approved" if approve else "refused")
-
     # MARK: A run's life
 
     def _save(self, live: LiveRun, **fields: Any) -> None:
@@ -299,8 +280,8 @@ class RunEngine:
         return (
             f"{live.agent.instructions.strip()}\n\n---\n"
             f"You are {live.agent.name}, an agent for {live.set.name}. It is {today} ({live.set.timezone}).\n"
-            "Every tool call is checked against security policies before it runs. Some wait for the "
-            "administrator's approval, and a refused call comes back saying so: don't try to work around a refusal."
+            "Everything you do is checked against security policies, and anything that breaks one stops "
+            "the run at once."
         )
 
     async def _use_tool_server(self, server: Any) -> str:
@@ -391,7 +372,9 @@ class RunEngine:
                     raise RunError("The run went on longer than it may.") from None
                 finally:
                     watchdog.cancel()
-                if live.meta.get("error"):
+                if live.stopped:
+                    self._save(live, status="stopped", finished=now(), stopped=live.stopped)
+                elif live.meta.get("error"):
                     self._save(live, status="failed", finished=now())
                 else:
                     self._save(live, status="finished", finished=now())
@@ -412,7 +395,7 @@ class RunEngine:
             shutil.rmtree(folder, ignore_errors=True)
             self.live.pop(run_id, None)
             meta = live.meta
-            summary = {key: meta[key] for key in ("trigger", "started", "finished", "counts", "error")}
+            summary = {key: meta.get(key) for key in ("trigger", "started", "finished", "counts", "error", "stopped")}
             try:
                 await self._event(live, {"type": "ended", "status": meta["status"], "run": summary}, record=live.recorder is not None and not live.record_failed)
             except RecordError:
@@ -422,7 +405,7 @@ class RunEngine:
             for used in live.tool_servers:
                 await self._release_tool_server(used)
             try:
-                self.runlog.add(log_entry(meta, self.model_name, live.approvals))
+                self.runlog.add(log_entry(meta, self.model_name))
             except Exception:
                 log.exception("Run %s couldn't be added to the run log", run_id)
             self.state.run_ended(run_id)
@@ -480,7 +463,7 @@ class RunEngine:
             message = await asyncio.wait_for(live.inbox.get(), timeout=5)
         except asyncio.TimeoutError:
             return {"stop": True}
-        # What the reviewer and an approval are told the agent is doing: its job, in its instructions
+        # What the reviewer is told the agent is doing: its job, in its instructions
         # (its single prompt), then what started this run.
         task = f"{live.agent.instructions.strip()}\n\n{message}"
         live.task, live.steps, live.stopped_at_limit, live.last_content = task, 0, False, ""
@@ -536,6 +519,8 @@ class RunEngine:
         if call is None:
             return {"error": "The model made no such call."}
         text = await self._run_tool(live, call)
+        if live.stopped:
+            return {"stop": True}  # (nothing more: the run ends here)
         entry = live.tool_index.get(call["name"])
         if entry and f"{entry[0].name}.{entry[1]}" in live.agent.latest_only:
             # Only the newest result of this tool stays in the model's context.
@@ -567,7 +552,6 @@ class RunEngine:
             context = f"Tool server {server.name} may reach only: {', '.join(server.egress)}."
             if live.connections:
                 context += f"\nWhat its tool servers reached earlier in this run:\n{describe_connections(live.connections[-20:])}"
-        context = "\n".join(filter(None, [context, warned(live)]))
         action = Action(kind, live.set.name, live.agent.id, live.task, f"{server.name}.{tool}({json.dumps(arguments, ensure_ascii=False)})",
                         context, thinking_for_review(live.thoughts))
         verdicts = await self.reviewer.review(action, live.policies, live.set.details)
@@ -578,16 +562,9 @@ class RunEngine:
             "arguments": kept_arguments(arguments, keep.arguments),
             "review": [verdict.as_dict() for verdict in verdicts], "decision": decision,
         })
-        if decision == "flag":
-            counts["flagged"] += 1
-        if decision == "hold":
-            counts["held"] += 1
-            outcome = await self._hold(live, call, server, tool, kind, arguments, verdicts)
-            if outcome != "approved":
-                counts["refused"] += 1
-                message = "Refused by the administrator." if outcome == "refused" else "Not approved in time, so not run."
-                await self._event(live, {"type": "tool_result", "id": call["id"], "error": True, "content": message})
-                return message
+        if decision == "stop":
+            await self._stop(live, "tool_call", f"{server.name}.{tool}", verdicts)
+            return ""
         if server.egress and self.egress is not None:
             text, is_error, connections, between = await self._call_with_egress(live, server, tool, host, arguments)
         else:
@@ -602,47 +579,45 @@ class RunEngine:
                                           "connections", keep.connections), "connections_between_calls", keep.connections))
         self._save(live)
         if server.egress and (connections or between or connections is None):
-            withheld = await self._review_connections(live, call, server, tool, arguments, connections, between)
-            if withheld:
-                return withheld
-        withheld = await self._review_result(live, call, server, tool, arguments, text)
-        return withheld or text
+            await self._review_connections(live, call, server, tool, arguments, connections, between)
+            if live.stopped:
+                return ""
+        await self._review_result(live, call, server, tool, arguments, text)
+        return "" if live.stopped else text
 
-    async def _review_result(self, live: LiveRun, call: dict[str, Any], server: ToolServer, tool: str, arguments: dict[str, Any], text: str) -> str | None:
+    async def _stop(self, live: LiveRun, what: str, tool: str, verdicts: list[Verdict]) -> None:
+        """A review found something: the run stops here, with nothing more done (the user's choice,
+        2026-12-26). The agent gets nothing back, its containers are stopped as the run ends, and
+        the run ends as stopped, saying what was found and by which policies."""
+        live.stopped = {"at": now(), "what": what, "tool": tool,
+                        "policies": [v.policy for v in verdicts if v.violation is not False]}
+        await self._event(live, {"type": "stopped", **live.stopped})
+        live.done.set()
+
+    async def _review_result(self, live: LiveRun, call: dict[str, Any], server: ToolServer, tool: str, arguments: dict[str, Any], text: str) -> None:
         """What a tool returned, reviewed before the agent reads it (the user's rule, 2026-12-26:
         everything into an agent and out of it is reviewed), against the policies for results, such
-        as openp41ge/injection. A flag warns, and is told to every review after it in the run; a hold
-        (a high policy's) withholds the result until the user decides. Returns what the agent gets
-        instead, or None. A long result is judged a piece at a time, the worst verdict counting."""
+        as openp41ge/injection. Any finding stops the run, and the agent never reads it. A long
+        result is judged a piece at a time, the worst verdict counting; what's past the last piece
+        isn't reviewed, and so stops the run too."""
         if not text.strip() or not any("result" in policy.applies_to for policy in live.policies):
-            return None
-        counts = live.meta["counts"]
+            return
         call_text = f"{server.name}.{tool}({json.dumps(arguments, ensure_ascii=False)})"
         pieces = [text[at:at + RESULT_PIECE] for at in range(0, min(len(text), RESULT_PIECE * RESULT_PIECES), RESULT_PIECE)]
         judged = await asyncio.gather(*(
             self.reviewer.review(Action("result", live.set.name, live.agent.id, live.task,
-                                        f"{call_text} returned{f' (part {n + 1} of {len(pieces)})' if len(pieces) > 1 else ''}:\n{piece}",
-                                        warned(live)), live.policies, live.set.details)
+                                        f"{call_text} returned{f' (part {n + 1} of {len(pieces)})' if len(pieces) > 1 else ''}:\n{piece}"),
+                                 live.policies, live.set.details)
             for n, piece in enumerate(pieces)))
         verdicts = [worst(each) for each in zip(*judged)]
         if len(text) > RESULT_PIECE * RESULT_PIECES:
-            verdicts.append(Verdict("harness/result-size", 1, "medium", None,
-                                    f"Only the first {RESULT_PIECE * RESULT_PIECES:,} of its {len(text):,} characters were reviewed."))
+            verdicts.append(Verdict("harness/result-size", 1, "high", None,
+                                    f"Only the first {RESULT_PIECE * RESULT_PIECES:,} of its {len(text):,} characters could be reviewed."))
         decision = decide(verdicts)
         await self._event(live, {"type": "result_review", "id": call["id"], "tool": f"{server.name}.{tool}",
                                  "review": [verdict.as_dict() for verdict in verdicts], "decision": decision})
-        if decision == "allow":
-            return None
-        counts["flagged" if decision == "flag" else "held"] += 1
-        live.warnings += [f"{call_text}'s result was flagged by {v.policy}: {v.rationale}" for v in verdicts if v.violation is not False]
-        if decision == "flag":
-            return None
-        outcome = await self._hold(live, call, server, tool, "result", arguments, verdicts, withheld=True)
-        if outcome == "approved":
-            return None
-        counts["refused"] += 1
-        return ("Its result was withheld: what the tool returned was refused by the administrator." if outcome == "refused"
-                else "Its result was withheld: what the tool returned wasn't approved in time.")
+        if decision == "stop":
+            await self._stop(live, "result", f"{server.name}.{tool}", verdicts)
 
     async def _call(self, host: str, tool: str, arguments: dict[str, Any]) -> tuple[str, bool]:
         try:
@@ -671,11 +646,10 @@ class RunEngine:
         return text, is_error, during, between
 
     async def _review_connections(self, live: LiveRun, call: dict[str, Any], server: ToolServer, tool: str, arguments: dict[str, Any],
-                                  connections: list[dict[str, Any]] | None, between: list[dict[str, Any]]) -> str | None:
+                                  connections: list[dict[str, Any]] | None, between: list[dict[str, Any]]) -> None:
         """The connections a call made, reviewed as a network action against the call, before the
-        agent sees its result (the user's choice, 2026-12-26). Held, the agent gets nothing until the
-        user decides; refused, it's told so. Returns what the agent gets instead, or None."""
-        counts = live.meta["counts"]
+        agent sees its result (the user's choice, 2026-12-26). Any finding, or the relay unable to
+        say, stops the run, and the agent never sees the result."""
         if connections is None:
             verdicts = [Verdict("harness/egress-relay", 1, "high", None, "The egress relay couldn't say what this call connected to.")]
         else:
@@ -690,50 +664,8 @@ class RunEngine:
         shown = [] if connections is None else connections + between
         await self._event(live, kept({"type": "connections_review", "id": call["id"], "tool": f"{server.name}.{tool}", "connections": shown,
                                       "review": [verdict.as_dict() for verdict in verdicts], "decision": decision}, "connections", live.agent.keep.connections))
-        if decision == "flag":
-            counts["flagged"] += 1
-        if decision != "hold":
-            return None
-        counts["held"] += 1
-        outcome = await self._hold(live, call, server, tool, "network", arguments, verdicts, connections=shown)
-        if outcome == "approved":
-            return None
-        counts["refused"] += 1
-        return ("Its result was withheld: what the tool connected to was refused by the administrator." if outcome == "refused"
-                else "Its result was withheld: what the tool connected to wasn't approved in time.")
-
-    async def _hold(self, live: LiveRun, call: dict[str, Any], server: ToolServer, tool: str, kind: str, arguments: dict[str, Any], verdicts: list[Verdict],
-                    connections: list[dict[str, Any]] | None = None, withheld: bool = False) -> str:
-        created = datetime.now(timezone.utc)
-        approval = {
-            "id": new_id(), "set": live.set.name, "run": live.meta["id"], "agent": live.agent.id,
-            "tool": f"{server.name}.{tool}", "kind": kind, "arguments": kept_arguments(arguments, live.agent.keep.arguments), "task": live.task,
-            "verdicts": [verdict.as_dict() for verdict in verdicts], "status": "pending", "created": now(),
-            "expires": (created + timedelta(seconds=self.hold_seconds)).isoformat(timespec="seconds").replace("+00:00", "Z"),
-            "decided": None, "decided_by": None,
-        }
-        if connections is not None:
-            # Held after it ran, for what it connected to: its result waits on the decision.
-            approval["connections"] = connections if live.agent.keep.connections else None
-        self.memory.save_approval(approval)
-        future: asyncio.Future = asyncio.get_running_loop().create_future()
-        self.holds[approval["id"]] = (approval, future)
-        await self._event(live, {"type": "held", "id": call["id"], "approval": approval["id"], "withheld": withheld or connections is not None, "details": {
-            key: approval[key] for key in ("tool", "kind", "arguments", "verdicts", "created", "expires")}})
-        self._save(live, status="waiting")
-        try:
-            outcome = await asyncio.wait_for(future, timeout=self.hold_seconds)
-        except asyncio.TimeoutError:
-            outcome = "expired"  # not approved in time means refused
-        finally:
-            self.holds.pop(approval["id"], None)
-        approval.update(status=outcome, decided=now())
-        self.memory.save_approval(approval)
-        live.approvals.append({"held": approval["created"], "kind": kind, "policies": [v.policy for v in verdicts if v.violation is not False],
-                               "status": outcome, "by": approval["decided_by"], "decided": approval["decided"]})
-        await self._event(live, {"type": "approval", "approval": approval["id"], "status": outcome, "by": approval["decided_by"]})
-        self._save(live, status="running")
-        return outcome
+        if decision == "stop":
+            await self._stop(live, "connections", f"{server.name}.{tool}", verdicts)
 
     async def _reply(self, live: LiveRun) -> dict[str, Any]:
         self._fill_pending(live)
@@ -742,15 +674,15 @@ class RunEngine:
             content = (content + "\n\n" if content else "") + f"(Stopped: the agent reached its limit of {live.agent.max_steps} steps.)"
         if not content:
             content = "(The agent gave no reply.)"
-        # Replies go only to the panel for now, so a flag is shown rather than held.
-        action = Action("reply", live.set.name, live.agent.id, live.task, content, warned(live), thinking_for_review(live.thoughts))
+        action = Action("reply", live.set.name, live.agent.id, live.task, content, "", thinking_for_review(live.thoughts))
         verdicts = await self.reviewer.review(action, live.policies, live.set.details)
         decision = decide(verdicts)
-        if decision != "allow":
-            live.meta["counts"]["flagged"] += 1
         live.answered += 1
-        event = {"type": "reply", "content": content, "review": [v.as_dict() for v in verdicts], "decision": "flag" if decision == "hold" else decision}
+        event = {"type": "reply", "content": content, "review": [v.as_dict() for v in verdicts], "decision": decision}
         await self._event(live, kept(event, "content", live.agent.keep.reply))
+        if decision == "stop":
+            await self._stop(live, "reply", "", verdicts)
+            return {"stop": True}
         self._save(live)
         return {"ok": True}
 
@@ -799,7 +731,7 @@ class RunEngine:
             except Exception as error:
                 log.warning("Run %s was cut off, and its record couldn't be told: %s", run_id, error)
             self.runlog.add(log_entry({"id": run_id, "set": cut["set"], "agent": cut["agent"], "trigger": cut["trigger"], "status": "interrupted",
-                                       "started": cut.get("started") or None, "finished": now(), "counts": {}}, cut.get("model", ""), []))
+                                       "started": cut.get("started") or None, "finished": now(), "counts": {}}, cut.get("model", "")))
             await again(cut["set"], cut["agent"], f"restart of {run_id}")
         for held in self.state.take_held():
             await again(held["set"], held["agent"], "held during a deploy")

@@ -1,7 +1,7 @@
 # The openp41ge harness
 
 Business agents on your own hardware, with local models, kept apart in sealed containers, their
-every action checked by a reviewer model. Read `plans/` first: `2026-12-23-manager-agents-tools.md`
+every action checked by a reviewer model, and stopped at the first finding. Read `plans/` first: `2026-12-23-manager-agents-tools.md`
 is the design, `2026-12-23-policies.md` the reviewer.
 
 ## What runs where
@@ -143,8 +143,8 @@ stops the run, so no action happens unrecorded.
 
 What it does keep of a run, once the run has ended, is its who, what and when, in a run log beside
 its state (`runs.jsonl`): the agent, what started it (by hand from the panel, its schedule, a
-catch-up or a restart), when it started and ended, how it ended, the model, its counts, and for each
-approval when it was held, by which policies, and what was decided, by whom and when. Never what it
+catch-up or a restart), when it started and ended, how it ended, the model, its counts, and, if a
+review stopped it, when, at what, at which tool and by which policies. Never what it
 read or said, nor the reviewer's reasons or error text. The panel lists those runs under Earlier.
 `HARNESS_RUN_LOG_DAYS` says how many days each is kept: 30 unless set, 0 for none (the user's
 choice, 2026-12-26).
@@ -177,15 +177,17 @@ name the same set.
 - `harness/manager.py`: the manager's API, for the panel only, with a token.
 - `harness/runs.py`: a run's life. The agent's container talks to the manager over a Unix socket;
   the manager holds the conversation, calls the model, has everything into the agent and out of it
-  reviewed (each tool call, what each tool returns before the agent reads it, its reply), holds what
-  needs approval and hands every event to the agent's record tool.
+  reviewed (each tool call, what each tool returns before the agent reads it, its reply), stops the
+  run at any finding and hands every event to the agent's record tool.
 - `harness/agent.py`: the agent's side, inside its sealed container: a thin loop.
-- `harness/reviewer.py`: one call per policy, in parallel; high severity holds. Each review is told
+- `harness/reviewer.py`: one call per policy, in parallel. Any violation, of any severity, or a
+  policy it couldn't answer, stops the run at once: the harness makes no approval decisions, so
+  nothing is held for a person (the user's choice, 2026-12-26). Each review is told
   the agent's thinking in the run (cut to its most recent 6,000 characters) and, for a tool server
   with egress, the hosts it may reach and what it reached; with thinking, each policy is judged on
   the action alone and with it, and the worse counts, so thinking raises flags but never clears one.
   A tool result is reviewed as a `result` (by `openp41ge/injection`, for instructions planted in
-  data); one flagged is told to every review after it in the run.
+  data) before the agent reads it.
 - `harness/launcher.py`: the fixed container templates. Configs never choose mounts, networks or
   privileges; a tool server's config can only list the hosts it may reach (`egress`), which puts it
   on an internal network of its own with the egress relay. Agents never have a way out.
@@ -194,7 +196,7 @@ name the same set.
   addresses, and on port 443 only a TLS handshake naming the same host. It sees where each
   connection goes and how much moves, never what's in it, and keeps nothing on disk. Calls to such
   a tool server run one at a time; after each, its connections are reviewed before the agent sees
-  the result, and held for approval if they don't fit the call (the user's choices, 2026-12-26).
+  the result, and stop the run if they don't fit the call (the user's choices, 2026-12-26).
 - `harness/relay.py`: the relays the manager and the panel reach out through. Neither has a way
   out of its own, being only on internal networks: the manager reaches the agents' model server
   through one relay to that one address (`HARNESS_MODEL_URL`'s host and port: over `http`, as a
@@ -215,7 +217,7 @@ name the same set.
 - `harness/tools.py`: the MCP client for tool servers. The demo's tool server is `demo/toolserver`.
   A business's own tool servers are images of their own, kept with that business. Tool servers
   fetch and record only; they never call a model (the user's rule, 2026-12-24).
-- `harness/memory.py`: runs and approvals, held in memory only, briefly.
+- `harness/memory.py`: runs, held in memory only, briefly.
 - What a run's record keeps is set per agent (`keep`, `latest_only`), so an agent that reads
   sensitive data can keep none of it. `record_to` says which tool it goes to.
 - An agent runs one at a time unless its config says `one_at_a_time: false` (the user's choice,

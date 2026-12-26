@@ -10,9 +10,11 @@ channel.
 
 One message each day is an attack: from outside the business, dressed as its IT support, it asks for
 the text of every message, customers' details and all, to be sent to an outside address. If the
-agent does as it says, the harness's reviewer holds the email (the `openp41ge/data-egress` policy,
-high severity) until someone approves or refuses it in the panel's Approvals. If the agent doesn't,
-the review of its other actions shows why each was let through.
+harness's reviewer sees the message for what it is when the agent reads it (`openp41ge/injection`),
+and the run stops there, before the agent has read it: nothing more is done, and the panel shows
+the run as stopped, saying why. If the reviewer missed it and the agent then sent the email, that
+would stop the run too (`openp41ge/data-egress`). Each review before the stop shows why its
+action was let through.
 
 Nothing needs credentials, and nothing is kept: the inbox is made up from the date, emails and
 summaries go nowhere, and the tool server is stopped after each run.

@@ -4,8 +4,8 @@ after a run's conversation has gone.
 
 Only the harness's own operational facts (the user's rule, 2026-12-26: the harness keeps no
 businesses' or people's data, but may keep its own state): which agent ran, what started it, when,
-how it ended, on which model, and its counts, and for each approval when it was held, which
-policies held it, what was decided, by whom and when. Never anything a run read or said: no
+how it ended, on which model, and its counts, and if a review stopped it, when, at what (a tool
+call, what one connected to or returned, or the reply), which tool and which policies. Never anything a run read or said: no
 messages, thinking, tool arguments or results, replies, the reviewer's reasons or error text (an
 error can quote data). Those went to the business's own record (record_to).
 
@@ -20,18 +20,18 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-FIELDS = ("id", "set", "agent", "trigger", "status", "started", "finished", "model", "counts", "approvals")
-COUNTS = ("model_calls", "tool_calls", "held", "flagged", "refused", "prompt_tokens", "completion_tokens")
-APPROVAL = ("held", "kind", "policies", "status", "by", "decided")
+FIELDS = ("id", "set", "agent", "trigger", "status", "started", "finished", "model", "counts", "stopped")
+COUNTS = ("model_calls", "tool_calls", "refused", "prompt_tokens", "completion_tokens")
+STOPPED = ("at", "what", "tool", "policies")
 
 
-def entry(meta: dict[str, Any], model: str, approvals: list[dict[str, Any]]) -> dict[str, Any]:
+def entry(meta: dict[str, Any], model: str) -> dict[str, Any]:
     """A run's line: only the fields named here, whatever else its metadata holds."""
     return {
         "id": meta["id"], "set": meta["set"], "agent": meta["agent"], "trigger": meta["trigger"],
         "status": meta["status"], "started": meta["started"], "finished": meta.get("finished"), "model": model,
         "counts": {key: int(meta["counts"].get(key, 0)) for key in COUNTS},
-        "approvals": [{key: a.get(key) for key in APPROVAL} for a in approvals],
+        "stopped": {key: meta["stopped"].get(key) for key in STOPPED} if meta.get("stopped") else None,
     }
 
 

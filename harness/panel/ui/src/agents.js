@@ -3,8 +3,8 @@
 // repo, submitted with deploy/submit.sh.
 //
 // An agent opens in a column (#agents/<set>/<agent>), and what's about it in columns after that
-// one: its YAML as submitted (…/yaml), its runs (…/runs, and one run at …/runs/<id>), its approvals
-// (…/approvals), its set (…/set) and each of its tool servers (…/tools/<server>).
+// one: its YAML as submitted (…/yaml), its runs (…/runs, and one run at …/runs/<id>), its set
+// (…/set) and each of its tool servers (…/tools/<server>).
 import { html } from "lit";
 import { Page, api } from "./base.js";
 import { ColumnPage, badge, block, runBadges, field, group, item, muted, opener, openers, table, when } from "./parts.js";
@@ -61,10 +61,6 @@ function levels(overview, [setName, agentId, sub, item, more, index]) {
         if (open) columns.push(reviewColumn(hash, set.name, item, open, base));
       }
       break;
-    case "approvals":
-      columns.push({ hash: `${base}/approvals`, title: `Approvals for ${agent.name}`, width: "w-[36rem]",
-        body: html`<harness-agent-approvals .set=${set.name} .agent=${agent.id} .base=${base}></harness-agent-approvals>` });
-      break;
     case "tools": {
       const server = set.tool_servers.find((t) => t.name === item);
       if (server) columns.push({ hash: `${base}/tools/${server.name}`, title: `Tool server ${server.name}`, width: "w-[36rem]", body: toolPanel(set, server) });
@@ -90,7 +86,6 @@ function agentPanel(overview, set, agent, base, sub, open) {
   return html`
     ${openers(
       opener("Runs", `${base}/runs`, sub === "runs", "Going on or just ended"),
-      opener("Approvals", `${base}/approvals`, sub === "approvals", "Actions held for a person to decide"),
       opener("YAML", `${base}/yaml`, sub === "yaml", `sets/${set.name}/agents/${agent.id}.yaml, as submitted`),
       opener("Set", `${base}/set`, sub === "set", `${set.name}: its set.yaml`),
     )}
@@ -147,31 +142,3 @@ class AgentRuns extends Page {
 }
 customElements.define("harness-agent-runs", AgentRuns);
 
-// What's been held for approval in the agent's runs: those waiting first, then the decided ones.
-class AgentApprovals extends Page {
-  static properties = { set: {}, agent: {}, base: {} };
-
-  load() { return api("/api/approvals"); }
-  refreshEvery() { return 10000; }
-
-  view({ pending, recent }) {
-    const mine = (list) => list.filter((a) => a.set === this.set && a.agent === this.agent);
-    const waiting = mine(pending);
-    const decided = mine(recent).filter((a) => a.status !== "pending");
-    return html`
-      ${waiting.length ? waiting.map((a) => html`
-        <div class="card card-border border-base-300 mb-3"><div class="card-body py-3">
-          <div class="text-sm">${a.tool} (${a.kind}), held ${when(a.created)}</div>
-          ${block(JSON.stringify(a.arguments, null, 2))}
-          <a class="link text-sm" href="#${this.base}/runs/${a.run}">Open the run</a>
-          <harness-decide .set=${a.set} .approval=${a.id}></harness-decide>
-        </div></div>`) : muted("Nothing is waiting for approval.")}
-      ${decided.length ? html`<div class="text-sm font-semibold mt-4 mb-2">Decided</div>
-        ${table(["Held", "Action", "Outcome"], decided.map((a) => html`<tr>
-          <td class="whitespace-nowrap">${when(a.created)}</td>
-          <td>${a.tool}</td>
-          <td>${badge(a.status)}${a.decided_by ? ` ${a.decided_by}` : ""}</td>
-        </tr>`))}` : ""}`;
-  }
-}
-customElements.define("harness-agent-approvals", AgentApprovals);

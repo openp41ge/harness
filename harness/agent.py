@@ -38,8 +38,10 @@ def run(path: str) -> None:
             if step.get("error") or not calls:
                 break
             for call_id in calls:
-                manager.ask("tool", id=call_id)
-        manager.ask("reply")
+                if manager.ask("tool", id=call_id).get("stop"):
+                    return  # a review stopped the run: nothing more
+        if manager.ask("reply").get("stop"):
+            return
 
 
 if __name__ == "__main__":

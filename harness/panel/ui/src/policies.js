@@ -21,7 +21,7 @@ class Policies extends ColumnPage {
     const policy = policies.find((p) => p.id === this.id);
     return policy ? [{ hash: `policies/${policy.id}`, title: policy.id, width: "w-[40rem]", body: html`
       ${field("Severity", html`${badge(policy.severity, policy.severity === "high" ? "hold" : "flag")}
-        <span class="ml-2">${policy.severity === "high" ? "A violation is held for your approval." : "A violation is flagged, and goes ahead."}</span>`)}
+        <span class="ml-2">A violation, of any severity, stops the run.</span>`)}
       ${field("Reviews", html`${policy.applies_to.join(", ")} actions`)}
       ${field("Agents", policy.base ? "Every agent has it." : "Only agents that name it have it.")}
       ${field("Version", String(policy.version))}

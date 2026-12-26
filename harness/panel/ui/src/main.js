@@ -4,11 +4,10 @@ import { keyed } from "lit/directives/keyed.js";
 import { Light, alertBox, api } from "./base.js";
 import { FADE_OUT, badge, column, item, stillMotion } from "./parts.js";
 import "./runs.js";
-import "./approvals.js";
 import "./agents.js";
 import "./policies.js";
 
-const links = [["runs", "Runs"], ["approvals", "Approvals"], ["agents", "Agents"], ["policies", "Policies"]];
+const links = [["runs", "Runs"], ["agents", "Agents"], ["policies", "Policies"]];
 
 // The panel is columns, as SmartDoc's and SmartSpec's home (the user's choice, 2026-12-25): the
 // first lists its sections, choosing one slides in its column, and choosing a row there slides in
@@ -25,7 +24,6 @@ function route() {
 // (display: contents, so each section's column sits in the row of columns itself.)
 function viewFor([view, ...rest]) {
   switch (here(view)) {
-    case "approvals": return html`<harness-approvals class="contents" .path=${rest}></harness-approvals>`;
     case "agents": return html`<harness-agents class="contents" .path=${rest}></harness-agents>`;
     case "policies": return html`<harness-policies class="contents" .path=${rest}></harness-policies>`;
     default: return html`<harness-runs class="contents" .path=${view === "runs" ? rest : []}></harness-runs>`;
@@ -34,19 +32,19 @@ function viewFor([view, ...rest]) {
 
 const about = {
   runs: "Going on, or just ended",
-  approvals: "Actions held for you",
   agents: "By credential set",
   policies: "What the reviewer checks",
 };
 
 class App extends Light {
-  static properties = { state: { state: true }, path: { state: true }, held: { state: true }, failure: { state: true } };
+  // stopped: how many runs a review stopped in the last day, marked on Runs.
+  static properties = { state: { state: true }, path: { state: true }, stopped: { state: true }, failure: { state: true } };
 
   constructor() {
     super();
     this.state = "loading"; // loading, setup, sign-in or in
     this.path = route();
-    this.held = 0;
+    this.stopped = 0;
     this.failure = "";
     // Another section: the one shown fades out first, then the new one slides in.
     this.going = false;
@@ -95,7 +93,9 @@ class App extends Light {
 
   async countHeld() {
     try {
-      this.held = (await api("/api/approvals")).pending.length;
+      const { runs, past = [] } = await api("/api/runs");
+      const day = Date.now() - 24 * 3600 * 1000;
+      this.stopped = [...runs, ...past].filter((run) => run.status === "stopped" && new Date(run.started).getTime() > day).length;
     } catch { /* the view shows its own error */ }
   }
 
@@ -126,7 +126,7 @@ class App extends Light {
     // The section chosen is marked at once, while the one shown fades out.
     const chosen = this.going ? this.chosen : shown;
     const sections = links.map(([view, label]) => item(view, chosen === view, label, about[view],
-      view === "approvals" && this.held ? badge(String(this.held), "hold") : ""));
+      view === "runs" && this.stopped ? badge(`${this.stopped} stopped`, "stopped") : ""));
     return html`
       <div class="h-screen flex flex-col">
         <header class="navbar shrink-0 min-h-12 bg-neutral text-neutral-content px-4">

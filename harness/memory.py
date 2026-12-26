@@ -28,15 +28,12 @@ class Memory:
     def __init__(self, linger_seconds: float = 600):
         self.linger_seconds = linger_seconds
         self._runs: dict[str, dict[str, Any]] = {}  # id -> {"meta", "events", "ended"}
-        self._approvals: dict[str, dict[str, Any]] = {}
 
     def _prune(self) -> None:
         cutoff = time.monotonic() - self.linger_seconds
         gone = [run_id for run_id, held in self._runs.items() if held["ended"] is not None and held["ended"] < cutoff]
         for run_id in gone:
             del self._runs[run_id]
-        for approval_id in [a for a, approval in self._approvals.items() if approval["run"] not in self._runs]:
-            del self._approvals[approval_id]
 
     # MARK: Runs
 
@@ -45,8 +42,8 @@ class Memory:
         run = {
             "id": new_id(), "set": set_name, "agent": agent, "trigger": trigger, "status": "starting",
             "started": now(), "finished": None, "first_message": message[:300],
-            "counts": {"model_calls": 0, "tool_calls": 0, "held": 0, "flagged": 0, "refused": 0, "prompt_tokens": 0, "completion_tokens": 0},
-            "error": None,
+            "counts": {"model_calls": 0, "tool_calls": 0, "refused": 0, "prompt_tokens": 0, "completion_tokens": 0},
+            "error": None, "stopped": None,
         }
         self._runs[run["id"]] = {"meta": run, "events": [], "ended": None}
         return run
@@ -72,15 +69,4 @@ class Memory:
     def runs(self, limit: int = 100) -> list[dict[str, Any]]:
         self._prune()
         found = sorted((held["meta"] for held in self._runs.values()), key=lambda run: run["started"], reverse=True)
-        return found[:limit]
-
-    # MARK: Approvals
-
-    def save_approval(self, approval: dict[str, Any]) -> None:
-        self._approvals[approval["id"]] = approval
-
-    def approvals(self, status: str | None = None, limit: int = 200) -> list[dict[str, Any]]:
-        self._prune()
-        found = [a for a in self._approvals.values() if status is None or a["status"] == status]
-        found.sort(key=lambda approval: approval["created"], reverse=True)
         return found[:limit]

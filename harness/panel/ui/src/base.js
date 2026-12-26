@@ -23,7 +23,7 @@ export async function api(path, method = "GET", body) {
   return data;
 }
 
-// Something changed (an approval decided, an agent saved): the page and the header's count refresh.
+// Something changed (an agent saved, a run started): the page and the header's count refresh.
 export const changed = () => window.dispatchEvent(new CustomEvent("harness-changed"));
 
 export class Light extends LitElement {
