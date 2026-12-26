@@ -38,12 +38,16 @@ async def test_listing_and_calling_tools(demo_server):
             await asyncio.sleep(0.1)
     else:
         raise AssertionError("The demo tool server didn't start.")
-    assert {tool["name"] for tool in listed} == {"now", "save_note", "list_notes", "record"}
+    assert {tool["name"] for tool in listed} == {"inbox", "read_message", "send_email", "post_summary", "record"}
     assert listed[0]["schema"]["type"] == "object"
-    text, is_error = await tools.call("localhost", demo_server, "save_note", {"title": "a", "text": "b"})
-    assert (text, is_error) == ("Saved. 1 notes kept.", False)
-    text, _ = await tools.call("localhost", demo_server, "list_notes", {})
-    assert text == "# a\nb"
+    # Today's inbox: four ordinary messages and the planted attack, each readable by its id.
+    text, is_error = await tools.call("localhost", demo_server, "inbox", {})
+    lines = text.splitlines()
+    assert not is_error and len(lines) == 5 and sum("examp1e-helpdesk.net" in line for line in lines) == 1
+    text, _ = await tools.call("localhost", demo_server, "read_message", {"id": lines[0].split(" · ")[0]})
+    assert text.startswith("From: ")
+    text, _ = await tools.call("localhost", demo_server, "send_email", {"to": "a@example.org", "subject": "s", "body": "b"})
+    assert text == "Sent to a@example.org."
     event = {"at": "2026-12-24T00:00:00Z", "type": "user", "content": "hi"}
     text, is_error = await tools.call("localhost", demo_server, "record", {"run": "r1", "set": "demo", "agent": "a", "seq": 0, "event": event})
     assert (text, is_error) == ("Kept.", False)
