@@ -62,6 +62,20 @@ def test_the_certificate_names_the_panels_addresses(tmp_path):
     assert oct(key.stat().st_mode & 0o777) == "0o600"
 
 
+def test_the_certificate_is_renewed_for_new_names_with_the_same_key(tmp_path):
+    from cryptography import x509
+
+    cert, key = make_certificate(tmp_path, ["192.0.2.10", "harness-host"])
+    first, kept_key = cert.read_bytes(), key.read_bytes()
+    make_certificate(tmp_path, ["harness-host", "192.0.2.10"])  # the same names: kept as it is
+    assert cert.read_bytes() == first
+    make_certificate(tmp_path, ["harness.node.lan", "192.0.2.10"])
+    renewed = x509.load_pem_x509_certificate(cert.read_bytes())
+    assert renewed.extensions.get_extension_for_class(x509.SubjectAlternativeName).value.get_values_for_type(x509.DNSName) == ["harness.node.lan"]
+    assert key.read_bytes() == kept_key  # so a pin of its key stays the same
+    assert renewed.public_key() == x509.load_pem_x509_certificate(first).public_key()
+
+
 def test_containers_are_sealed():
     assert AGENT_TEMPLATE["network_mode"] == "none"
     for template in (AGENT_TEMPLATE, TOOL_TEMPLATE):

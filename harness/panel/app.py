@@ -64,21 +64,27 @@ class Throttle:
 
 
 def make_certificate(folder: Path, hosts: list[str]) -> tuple[Path, Path]:
+    """The panel's certificate for its names (PANEL_HOSTS), made once and kept. Renewed when the
+    names change, with the same key, so a pin of it (sha256//...) stays the same."""
     cert, key = folder / "cert.pem", folder / "key.pem"
-    if cert.exists() and key.exists():
-        return cert, key
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.hazmat.primitives.asymmetric import ec
     from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
-    private = ec.generate_private_key(ec.SECP256R1())
     names: list[x509.GeneralName] = []
     for host in hosts:
         try:
             names.append(x509.IPAddress(ipaddress.ip_address(host)))
         except ValueError:
             names.append(x509.DNSName(host))
+    if cert.exists() and key.exists():
+        kept = x509.load_pem_x509_certificate(cert.read_bytes()).extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+        if set(kept) == set(names):
+            return cert, key
+        private = serialization.load_pem_private_key(key.read_bytes(), password=None)
+    else:
+        private = ec.generate_private_key(ec.SECP256R1())
     subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "harness panel")])
     start = dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=5)
     certificate = (
