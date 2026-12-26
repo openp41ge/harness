@@ -3,7 +3,7 @@
 // rule, 2026-12-24): each agent's record goes to its business (record_to).
 import { html } from "lit";
 import { Page, alertBox, api } from "./base.js";
-import { ColumnPage, badge, block, fold, heading, item, muted, verdictTable, when } from "./parts.js";
+import { ColumnPage, badge, block, field, fold, heading, item, muted, verdictTable, when } from "./parts.js";
 
 class Runs extends ColumnPage {
   load() { return api("/api/runs"); }
@@ -19,9 +19,13 @@ class Runs extends ColumnPage {
   }
 
   levels() {
-    const [setName, runId] = this.path;
-    return setName && runId ? [{ hash: `runs/${setName}/${runId}`, title: "Run", width: "w-[56rem]",
-      body: html`<harness-run .set=${setName} .run=${runId} .inPanel=${true}></harness-run>` }] : [];
+    const [setName, runId, sub, index] = this.path;
+    if (!setName || !runId) return [];
+    const hash = `runs/${setName}/${runId}`;
+    const open = sub === "review" ? index : "";
+    return [{ hash, title: "Run", width: "w-[56rem]",
+      body: html`<harness-run .set=${setName} .run=${runId} .inPanel=${true} .base=${hash} .review=${open}></harness-run>` },
+    ...(open ? [reviewColumn(hash, setName, runId, open)] : [])];
   }
 }
 customElements.define("harness-runs", Runs);
@@ -30,6 +34,10 @@ customElements.define("harness-runs", Runs);
 // right, the agent on the left, its thinking a card of its own to open, and the run's own notes in
 // the middle. Whatever the agent sends goes through a gate, the review's card: a tool call or
 // reply is shown posted under its gate only once the review (or the administrator) let it through.
+
+/** What started a run, as words after "started": its trigger's name says it for most. */
+const startedBy = (trigger) => (trigger === "by hand" ? "by hand" : trigger === "schedule" ? "by its schedule"
+  : trigger === "held during a deploy" ? "after a deploy" : `by ${trigger}`);
 
 /** What the agent's config left out of the record: only its length was kept. */
 function notKept(event, field, label) {
@@ -45,7 +53,7 @@ const args = (value) => code(typeof value === "string" ? value : JSON.stringify(
 const bubble = (side, who, at, body, tone = "") => html`
   <div class="chat ${side === "end" ? "chat-end" : "chat-start"}">
     <div class="chat-header text-xs opacity-70 mb-1">${who} <time class="ml-1">${when(at)}</time></div>
-    <div class="chat-bubble ${tone} max-w-[85%]">${body}</div>
+    <div class="chat-bubble ${tone} ${side === "end" ? "max-w-[85%]" : "w-full max-w-full"}">${body}</div>
   </div>`;
 
 /** The run's own notes: started, ended, errors. */
@@ -63,21 +71,27 @@ const gateSays = {
   refused: "Refused: not posted.",
 };
 
-/** The review's card, a gate between what the agent sent and its being posted. */
-function gate(at, what, decision, review, extra = "") {
+/**
+ * The review's row, a gate between what the agent sent and its being posted, full width. Choosing
+ * it opens the review in the next column (the user's choice, 2026-12-26): each policy's verdict,
+ * and what was reviewed. `hash` is that column's address; a refusal has nothing to open.
+ */
+function gate(at, what, decision, review, hash = "", open = false, extra = "") {
   const fine = review?.filter((v) => v.violation === false).length ?? 0;
-  return html`
-    <div class="mx-auto my-3 w-[92%] rounded-box border-2 border-dashed ${gateTones[decision] ?? "border-base-300"} bg-base-200/60 px-4 py-3">
-      <div class="flex flex-wrap items-center gap-2 text-sm">
-        <span class="font-semibold">Review</span><span class="opacity-70">${what}</span>
-        <span class="ml-auto">${badge(decision)}</span>
-      </div>
-      <div class="text-xs mt-1">${gateSays[decision] ?? decision}
-        ${review?.length ? html`<span class="opacity-70">${fine} of ${review.length} policies found nothing.</span>` : ""}</div>
-      ${review ? fold("Each policy's verdict", verdictTable(review), decision !== "allow") : ""}
+  const body = html`
+    <span class="min-w-0 flex-1">
+      <span class="flex flex-wrap items-center gap-2 text-sm"><span class="font-semibold">Review</span><span class="opacity-70">${what}</span></span>
+      <span class="block text-xs mt-0.5">${gateSays[decision] ?? decision}
+        ${review?.length ? html`<span class="opacity-70">${fine} of ${review.length} policies found nothing.</span>` : ""}
+        <time class="opacity-60 ml-1">${when(at)}</time></span>
       ${extra}
-      <div class="text-right text-xs opacity-60"><time>${when(at)}</time></div>
-    </div>`;
+    </span>
+    ${badge(decision)}
+    ${hash ? html`<span class="text-base-content/40" aria-hidden="true">›</span>` : ""}`;
+  const shape = `my-3 flex w-full items-center gap-3 rounded-box border-2 border-dashed ${gateTones[decision] ?? "border-base-300"} px-4 py-3`;
+  return hash
+    ? html`<a class="${shape} ${open ? "bg-base-300" : "bg-base-100 hover:bg-base-300/60"}" href="#${hash}" aria-current=${open ? "true" : "false"}>${body}</a>`
+    : html`<div class="${shape} bg-base-100">${body}</div>`;
 }
 
 /** Where a tool server with egress connected (harness/egress.py), and how much moved. */
@@ -90,23 +104,24 @@ const netList = (connections) => html`<ul class="text-xs font-mono mt-1 space-y-
 const posted = (call, at) => bubble("start", html`Posted to <span class="font-mono">${call.tool}</span> (${call.kind})`, at,
   call.arguments == null ? notKept(call, "arguments", "Arguments") : args(call.arguments), "chat-bubble-neutral");
 
-function conversation(events, setName, pending) {
+function conversation(events, setName, pending, base, openReview) {
   const calls = new Map(events.filter((e) => e.type === "tool_call").map((e) => [e.id, e]));
   const helds = new Map(events.filter((e) => e.type === "held").map((e) => [e.approval, e]));
-  return events.map((event) => {
+  const review = (index) => (base ? [`${base}/review/${index}`, String(index) === openReview] : ["", false]);
+  return events.map((event, index) => {
     switch (event.type) {
       case "started":
         return note(event.at, html`
-          <div>Run started by ${event.trigger} · model ${event.model}</div>
+          <div>Run started ${startedBy(event.trigger)} · model ${event.model}</div>
           <div class="w-full max-w-xl text-left">${fold(`${event.tools.length} tools, ${event.policies.length} policies, the system prompt`, html`
             <div class="text-xs mb-1">Tools: ${event.tools.join(", ") || "none"}</div>
-            <div class="text-xs mb-1">Policies: ${event.policies.join(", ")}</div>${block(event.system)}`)}</div>`);
+            <div class="text-xs mb-1">Policies: ${event.policies.join(", ")}</div>${block(event.system)}`, false, "bg-base-100")}</div>`);
       case "user":
         return bubble("end", "To the agent", event.at, event.content == null ? notKept(event, "content", "Message") : words(event.content), "chat-bubble-info");
       case "model": {
         const usage = `${event.usage.prompt_tokens ?? "?"} in, ${event.usage.completion_tokens ?? "?"} out`;
         const thinking = event.reasoning
-          ? html`<div class="w-[85%] my-1">${fold(html`<span class="opacity-80">Thinking</span>`, words(event.reasoning))}</div>`
+          ? html`<div class="w-full my-1">${fold(html`<span class="opacity-80">Thinking</span>`, words(event.reasoning), false, "bg-base-100")}</div>`
           : notKept(event, "reasoning", "Thinking");
         const sent = event.tool_calls.length
           ? html`${event.content ? words(event.content) : ""}${event.tool_calls.map((call) => html`
@@ -115,11 +130,11 @@ function conversation(events, setName, pending) {
         return html`${thinking}${bubble("start", html`Agent <span class="opacity-60">· ${usage}</span>`, event.at, sent)}`;
       }
       case "tool_call":
-        return html`${gate(event.at, html`of <span class="font-mono">${event.tool}</span>`, event.decision, event.review)}
+        return html`${gate(event.at, html`of <span class="font-mono">${event.tool}</span>`, event.decision, event.review, ...review(index))}
           ${event.decision === "hold" ? "" : posted(event, event.at)}`;
       case "held": {
         const waiting = pending.find((a) => a.id === event.approval);
-        return waiting ? html`<div class="mx-auto w-[92%] -mt-2 mb-3 px-4">
+        return waiting ? html`<div class="w-full -mt-2 mb-3 px-4">
           <harness-decide .set=${setName} .approval=${waiting.id}></harness-decide></div>` : "";
       }
       case "approval": {
@@ -133,8 +148,7 @@ function conversation(events, setName, pending) {
           ${approved && call ? posted(call, event.at) : ""}`;
       }
       case "connections_review":
-        return gate(event.at, html`of what <span class="font-mono">${event.tool}</span> connected to`, event.decision, event.review,
-          event.connections == null ? notKept(event, "connections", "Connections") : netList(event.connections));
+        return gate(event.at, html`of what <span class="font-mono">${event.tool}</span> connected to`, event.decision, event.review, ...review(index));
       case "tool_result": {
         const call = calls.get(event.id);
         const reached = !("connections" in event) ? ""
@@ -148,11 +162,11 @@ function conversation(events, setName, pending) {
           event.error ? "chat-bubble-error" : "chat-bubble-neutral");
       }
       case "reply":
-        return html`${gate(event.at, "of the reply", event.decision, event.review)}
+        return html`${gate(event.at, "of the reply", event.decision, event.review, ...review(index))}
           ${bubble("start", "Agent replied", event.at, event.content == null ? notKept(event, "content", "Reply") : words(event.content),
             event.decision === "allow" ? "chat-bubble-success" : "chat-bubble-warning")}`;
       case "refused":
-        return gate(event.at, html`of <span class="font-mono">${event.tool}</span>`, "refused", null, html`<div class="text-xs text-error mt-1">${event.reason}</div>`);
+        return gate(event.at, html`of <span class="font-mono">${event.tool}</span>`, "refused", null, "", false, html`<span class="block text-xs text-error mt-1">${event.reason}</span>`);
       case "step_limit":
         return note(event.at, "The agent reached its step limit.", "text-error");
       case "error":
@@ -166,7 +180,8 @@ function conversation(events, setName, pending) {
 }
 
 class Run extends Page {
-  static properties = { set: {}, run: {}, inPanel: {} };
+  // base: the run's own column's address, for its reviews' columns after it; review: the one open.
+  static properties = { set: {}, run: {}, inPanel: {}, base: {}, review: {} };
 
   constructor() {
     super();
@@ -187,12 +202,47 @@ class Run extends Page {
       ${this.inPanel
         ? html`<div class="flex flex-wrap items-center gap-3 mb-2"><span class="font-semibold">${run.set} / ${run.agent}</span>${badge(run.status)}</div>`
         : heading(`${run.set} / ${run.agent}`, badge(run.status))}
-      ${muted(`Started ${when(run.started)} by ${run.trigger}. ${c.model_calls} model calls, ${c.tool_calls} tool calls, ${c.held} held, `
+      ${muted(`Started ${when(run.started)} ${startedBy(run.trigger)}. ${c.model_calls} model calls, ${c.tool_calls} tool calls, ${c.held} held, `
         + `${c.flagged} flagged, ${c.refused} refused. ${c.prompt_tokens} tokens in, ${c.completion_tokens} out.`)}
       ${alertBox(run.error)}
-      <div class="card bg-base-100 shadow-sm my-4"><div class="card-body py-3">
-        ${conversation(events, this.set, pending)}
-      </div></div>`;
+      <div class="my-4 rounded-box border border-base-300 bg-base-200 px-4 py-3">
+        ${conversation(events, this.set, pending, this.base, this.review)}
+      </div>`;
   }
 }
 customElements.define("harness-run", Run);
+
+// A review, in a column of its own after its run's (#…/review/<n>, n the event's place in the run,
+// which only grows): what was reviewed, and each policy's verdict (the user's choice, 2026-12-26).
+const what = { tool_call: "A tool call, before it ran", connections_review: "What a tool call connected to, after it ran, before the agent saw its result", reply: "The agent's reply" };
+
+class Review extends Page {
+  static properties = { set: {}, run: {}, index: {} };
+
+  load() { return api(`/api/sets/${this.set}/runs/${this.run}`); }
+  refreshEvery() { return this.data?.live ? 3000 : 0; }
+
+  view({ events }) {
+    const event = events[Number(this.index)];
+    if (!event?.review) return muted("That review isn't in this run.");
+    const call = event.type === "connections_review" ? events.find((e) => e.type === "tool_call" && e.id === event.id) : null;
+    const fine = event.review.filter((v) => v.violation === false).length;
+    return html`
+      <div class="flex flex-wrap items-center gap-2">${badge(event.decision)}
+        <span class="text-sm">${gateSays[event.decision] ?? event.decision}</span></div>
+      ${field("What was reviewed", what[event.type] ?? event.type)}
+      ${event.tool ? field("Tool", html`<span class="font-mono">${event.tool}</span>${event.kind ? ` (${event.kind})` : ""}`) : ""}
+      ${event.type === "tool_call" ? field("Arguments", event.arguments == null ? notKept(event, "arguments", "Arguments") : args(event.arguments)) : ""}
+      ${call ? field("Its arguments", call.arguments == null ? notKept(call, "arguments", "Arguments") : args(call.arguments)) : ""}
+      ${event.type === "connections_review" ? field("Connections", event.connections == null ? notKept(event, "connections", "Connections")
+        : event.connections.length ? netList(event.connections) : "None: the relay couldn't say.") : ""}
+      ${event.type === "reply" ? field("The reply", event.content == null ? notKept(event, "content", "Reply") : words(event.content)) : ""}
+      ${field(`Each policy's verdict · ${fine} of ${event.review.length} found nothing`, html`<div class="mt-1">${verdictTable(event.review)}</div>`)}
+      <div class="text-xs opacity-60 mt-4">Reviewed <time>${when(event.at)}</time>.</div>`;
+  }
+}
+customElements.define("harness-review", Review);
+
+/** The review's column, for a section whose address goes on past a run's with review/<n>. */
+export const reviewColumn = (runHash, set, run, index) =>
+  ({ hash: `${runHash}/review/${index}`, title: "Review", width: "w-[44rem]", body: html`<harness-review .set=${set} .run=${run} .index=${index}></harness-review>` });

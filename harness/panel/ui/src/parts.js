@@ -18,8 +18,8 @@ export const heading = (text, ...after) => html`<div class="flex flex-wrap items
 export const muted = (text) => html`<p class="text-sm text-base-content/60">${text}</p>`;
 export const block = (text) => html`<pre class="whitespace-pre-wrap break-words bg-base-200 rounded-box p-3 my-2 text-xs font-mono max-h-96 overflow-auto">${text}</pre>`;
 
-export const fold = (title, body, open = false) => html`
-  <details class="collapse collapse-arrow bg-base-200 rounded-box my-2" ?open=${open}>
+export const fold = (title, body, open = false, tone = "bg-base-200") => html`
+  <details class="collapse collapse-arrow ${tone} rounded-box my-2" ?open=${open}>
     <summary class="collapse-title text-sm font-medium min-h-0 py-2">${title}</summary>
     <div class="collapse-content">${body}</div>
   </details>`;
@@ -41,6 +41,7 @@ export function verdictTable(review) {
     <td class="text-xs">${v.rationale}</td>
   </tr>`));
 }
+
 
 // Approve or refuse a held action.
 class Decide extends Light {

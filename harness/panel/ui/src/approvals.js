@@ -3,6 +3,7 @@
 // run in the one after (…/run).
 import { html } from "lit";
 import { api } from "./base.js";
+import { reviewColumn } from "./runs.js";
 import { ColumnPage, badge, block, group, item, muted, opener, openers, verdictTable, when } from "./parts.js";
 
 class Approvals extends ColumnPage {
@@ -22,12 +23,17 @@ class Approvals extends ColumnPage {
   }
 
   levels({ pending, recent }) {
-    const [setName, id, sub] = this.path;
+    const [setName, id, sub, more, index] = this.path;
     const approval = [...pending, ...recent].find((a) => a.set === setName && a.id === id);
     if (!approval) return [];
     const base = `approvals/${approval.set}/${approval.id}`;
     const columns = [{ hash: base, title: `Held: ${approval.tool}`, width: "w-[40rem]", body: approvalPanel(approval, base, sub) }];
-    if (sub === "run") columns.push({ hash: `${base}/run`, title: "Run", width: "w-[56rem]", body: html`<harness-run .set=${approval.set} .run=${approval.run} .inPanel=${true}></harness-run>` });
+    if (sub === "run") {
+      const open = more === "review" ? index : "";
+      columns.push({ hash: `${base}/run`, title: "Run", width: "w-[56rem]",
+        body: html`<harness-run .set=${approval.set} .run=${approval.run} .inPanel=${true} .base=${`${base}/run`} .review=${open}></harness-run>` });
+      if (open) columns.push(reviewColumn(`${base}/run`, approval.set, approval.run, open));
+    }
     return columns;
   }
 }

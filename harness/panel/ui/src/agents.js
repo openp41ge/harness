@@ -8,7 +8,7 @@
 import { html } from "lit";
 import { Page, api } from "./base.js";
 import { ColumnPage, badge, block, field, group, item, muted, opener, openers, table, when } from "./parts.js";
-import "./runs.js";
+import { reviewColumn } from "./runs.js";
 import { describeCron, describeSeconds } from "./cron.js";
 
 /** A schedule in plain language, with its time zone ("Every day at 04:00, UTC"), or its cron line. */
@@ -36,7 +36,7 @@ class Agents extends ColumnPage {
 customElements.define("harness-agents", Agents);
 
 /** The columns the address opens after the list, first to last. */
-function levels(overview, [setName, agentId, sub, item]) {
+function levels(overview, [setName, agentId, sub, item, more, index]) {
   const set = overview.sets.find((s) => s.name === setName);
   const agent = set?.agents.find((a) => a.id === agentId);
   if (!agent) return [];
@@ -53,7 +53,12 @@ function levels(overview, [setName, agentId, sub, item]) {
     case "runs":
       columns.push({ hash: `${base}/runs`, title: `Runs of ${agent.name}`, width: "w-96",
         body: html`<harness-agent-runs .set=${set.name} .agent=${agent.id} .base=${`${base}/runs`} .open=${item || ""}></harness-agent-runs>` });
-      if (item) columns.push({ hash: `${base}/runs/${item}`, title: "Run", width: "w-[56rem]", body: html`<harness-run .set=${set.name} .run=${item} .inPanel=${true}></harness-run>` });
+      if (item) {
+        const hash = `${base}/runs/${item}`;
+        const open = more === "review" ? index : "";
+        columns.push({ hash, title: "Run", width: "w-[56rem]", body: html`<harness-run .set=${set.name} .run=${item} .inPanel=${true} .base=${hash} .review=${open}></harness-run>` });
+        if (open) columns.push(reviewColumn(hash, set.name, item, open));
+      }
       break;
     case "approvals":
       columns.push({ hash: `${base}/approvals`, title: `Approvals for ${agent.name}`, width: "w-[36rem]",
