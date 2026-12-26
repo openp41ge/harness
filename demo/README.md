@@ -1,24 +1,61 @@
-# The demo
+# Demo
 
-A business's config, as small as one can be, kept the way a business keeps its own: in its own
-folder (here, of the harness's repo; copy it out to start yours), pushed to a harness through its
-config API with its set's own token. The harness installs nothing of its own: this is what's pushed
-to try it out, and what checks the whole path does what it should (the user's choice, 2026-12-26).
+A small, complete example of what you push to an openp41ge harness: one tool server, one agent,
+and the manifests that tie them together. Use it to try a harness out, or copy this folder to
+start your own.
 
-- `toolserver/`: its tool server, an MCP server with no credentials (`now`, `save_note`,
-  `list_notes`, and `record`, which its runs' records are handed to), standing alone: nothing from
-  the harness is in it. CI (`.github/workflows/demo.yml`) builds it for Intel and Arm, checks it
-  against `manifests.yaml` with `@openp41ge/harness-compat-test-utils`, and on master publishes it
-  to `ghcr.io/openp41ge/harness-demo:latest`.
-- `manifests.yaml`: the set, its tool server and its agent, which logs the time every six hours
-  (made up once if the harness was down when it came due, within two hours).
-- `push.sh`: applies the manifests, naming the image by the digest `:latest` has then, so what runs
-  is exactly what was pushed:
+The agent wakes every six hours, asks its tool server for the time, saves a note of it, and says
+how many notes it has. Nothing needs credentials, and nothing is kept once the tool server stops.
 
-  ```sh
-  HARNESS_URL=https://<panel>:8443 HARNESS_TOKEN=hst_... HARNESS_PIN=sha256//... demo/push.sh [--check]
-  ```
+## What's here
 
-The set's token is made by the harness's administrator (`POST .../sets/demo/tokens`). From an
-administrator's machine, `deploy/grant.sh <settings file> demo demo/push.sh` makes the set if
-needed, a token for that one push, and revokes it after.
+| | |
+|---|---|
+| `manifests.yaml` | The set, its tool server and its agent. |
+| `toolserver/` | The tool server: a small MCP server with its own `Dockerfile`. |
+| `push.sh` | Sends `manifests.yaml` to a harness. |
+
+## Push it to a harness
+
+You need three things from the harness's administrator:
+
+- `HARNESS_URL`: the panel's address, such as `https://192.0.2.10:8443`
+- `HARNESS_TOKEN`: a token for the `demo` set
+- `HARNESS_PIN`: the panel's key, as `sha256//...`
+
+See what would change first, then push:
+
+```sh
+HARNESS_URL=... HARNESS_TOKEN=... HARNESS_PIN=... ./push.sh --check
+HARNESS_URL=... HARNESS_TOKEN=... HARNESS_PIN=... ./push.sh
+```
+
+`push.sh` uses the published image, `ghcr.io/openp41ge/harness-demo:latest`, and pins it to the
+exact version that tag points at when you push. To use another, set `HARNESS_DEMO_IMAGE` to
+`name@sha256:...`.
+
+The first run happens at the next 00:00, 06:00, 12:00 or 18:00 UTC. The harness's panel shows it.
+
+## Check it before pushing
+
+The compatibility package checks the manifests, and that the tool server behaves as they say:
+
+```sh
+npx @openp41ge/harness-compat-test-utils manifests manifests.yaml
+docker build -t harness-demo toolserver
+npx @openp41ge/harness-compat-test-utils tool-server manifests.yaml --image harness-demo
+```
+
+Most editors check `manifests.yaml` as you type, from the schema line at the top of each part.
+
+## Make it your own
+
+1. Copy this folder into your own repository.
+2. Change the tools in `toolserver/server.py`, and list each one in `manifests.yaml` with its
+   kind: `read`, `write` or `record`.
+3. Keep a `record` tool: every run's record is handed to it, as the harness keeps none. It must
+   keep an event sent twice (the same `run` and `seq`) only once.
+4. Keep `/health` answering once the server is ready: the harness waits for it before an agent
+   starts.
+5. Publish your image to a registry, and change the image name in `manifests.yaml` and `push.sh`.
+6. Rename the set, and ask the harness's administrator for a token for it.
