@@ -104,7 +104,10 @@ starts with a line from the harness saying what started it and when, in its set'
 schedule has no message). Nothing starts before then: applying a set starts no container. A run starts the agent's tool servers that
 aren't running, waits for each one's healthcheck (an HTTP GET on its port, answered 2xx; every tool
 server's config gives one), then starts the agent's own container, which goes once it has answered.
-Tool servers stay up for the next run, until their config changes or they leave the config.
+A tool server stops once no live run uses it (the user's choice, 2026-12-26), so nothing of one run
+is left in it for the next: what a business keeps between runs goes to its own storage, through its
+tool servers, never their memory. Two runs using one tool server at once share it, and it stops
+after the last.
 
 An agent can also be started now, from its column in the panel (Run now), as its schedule would
 start it: for testing, or when a missed run's catch-up window has passed (the user's choice,

@@ -13,7 +13,9 @@ before it runs, and a high-severity flag holds it until the user approves (the u
 
 Containers start only when a trigger needs them (the user's choice, 2026-12-25): the agent's tool
 servers first, each waited for until its healthcheck answers, then the agent's own, thrown away
-once it answers, like GitLab Runner's autoscaled jobs (the user's idea, 2026-12-23).
+once it answers, like GitLab Runner's autoscaled jobs (the user's idea, 2026-12-23). A tool server
+is stopped too once no live run uses it (the user's choice, 2026-12-26): nothing of one run is left
+in it for the next, so what a business keeps goes to its own storage, never a tool server's memory.
 
 The harness keeps nothing of a run (the user's rule, 2026-12-24): each event, as the agent's keep
 setting leaves it, is handed to the tool its agent names (record_to) before the run goes on, by
@@ -76,6 +78,7 @@ class LiveRun:
     record_failed: bool = False
     thoughts: list[str] = field(default_factory=list)  # the model's thinking, a step each, for the reviewer
     egress_addresses: dict[str, str] = field(default_factory=dict)  # a tool server with egress -> its address
+    tool_servers: list[Any] = field(default_factory=list)  # those it took up, each released as it ends
     connections: list[dict[str, Any]] = field(default_factory=list)  # what its tool servers reached, this run
 
 
@@ -179,6 +182,10 @@ class RunEngine:
         self.egress = egress
         self.egress_locks: dict[tuple[str, str], asyncio.Lock] = {}
         self.egress_seen: dict[tuple[str, str], set[int]] = {}
+        # Tool servers in use, by (set, name): how many live runs (or records told) use each, and a
+        # lock each so one isn't started while it's being stopped.
+        self.tool_users: dict[tuple[str, str], int] = {}
+        self.tool_locks: dict[tuple[str, str], asyncio.Lock] = {}
         self.run_dir = run_dir
         self.slots = asyncio.Semaphore(max_concurrent)
         self.hold_seconds = hold_seconds
@@ -271,10 +278,37 @@ class RunEngine:
             "administrator's approval, and a refused call comes back saying so: don't try to work around a refusal."
         )
 
+    async def _use_tool_server(self, server: Any) -> str:
+        """Starts the tool server if no live run has it up, counting this use. Released with
+        _release_tool_server, whatever happens after."""
+        key = (server.set, server.name)
+        self.tool_users[key] = self.tool_users.get(key, 0) + 1
+        async with self.tool_locks.setdefault(key, asyncio.Lock()):
+            return await asyncio.to_thread(self.launcher.ensure_tool_server, server)
+
+    async def _release_tool_server(self, server: Any) -> None:
+        """One use of the tool server is over: the last stops it, and its way out is closed."""
+        key = (server.set, server.name)
+        self.tool_users[key] = self.tool_users.get(key, 1) - 1
+        if self.tool_users[key] > 0:
+            return
+        async with self.tool_locks.setdefault(key, asyncio.Lock()):
+            if self.tool_users.get(key, 0) > 0:
+                return  # (another run took it up meanwhile)
+            self.tool_users.pop(key, None)
+            self.egress_seen.pop(key, None)
+            if server.egress and self.egress is not None and self.egress.drop_rule(server.set, server.name):
+                await self.egress.push()
+            try:
+                await asyncio.to_thread(self.launcher.stop_tool_server, server)
+            except Exception:
+                log.exception("Couldn't stop tool server %s/%s", server.set, server.name)
+
     async def _prepare_tools(self, live: LiveRun) -> None:
         for server_name in live.agent.tools:
             server = live.set.tool_servers[server_name]
-            host = await asyncio.to_thread(self.launcher.ensure_tool_server, server)
+            live.tool_servers.append(server)
+            host = await self._use_tool_server(server)
             # Ready when its healthcheck says so (its config's), and not before.
             check = server.healthcheck
             if check is None or not await self.tools.healthy(host, TOOL_PORT, check.path, check.timeout_seconds):
@@ -360,6 +394,8 @@ class RunEngine:
                 pass
             if live.recorder is not None:
                 await live.recorder.close()
+            for used in live.tool_servers:
+                await self._release_tool_server(used)
             self.state.run_ended(run_id)
             self.memory.ended(run_id)
 
@@ -650,10 +686,14 @@ class RunEngine:
         return {"ok": True}
 
     def clear_leftovers(self) -> None:
-        """On start: any agent's container is a restart's leftover, as no run is live yet."""
+        """On start: any agent's container, or tool server, is a restart's leftover, as no run is live yet."""
         left = self.launcher.clear_agents(keep=frozenset(self.live))
         if left:
             log.warning("Removed agents' containers left from before the restart (runs %s)", ", ".join(left))
+        if not self.live and hasattr(self.launcher, "clear_tools"):
+            tools = self.launcher.clear_tools()
+            if tools:
+                log.info("Removed tool servers left from before the restart (%s)", ", ".join(tools))
 
     # MARK: Catching up, on start
 
@@ -713,18 +753,21 @@ class RunEngine:
         agent = config.agent(cut["set"], cut["agent"])
         server_name, _, tool = agent.record_to.partition(".")
         server = config.sets[cut["set"]].tool_servers[server_name]
-        host = await asyncio.to_thread(self.launcher.ensure_tool_server, server)
-        check = server.healthcheck
-        if check is None or not await self.tools.healthy(host, TOOL_PORT, check.path, check.timeout_seconds):
-            raise RunError(f"its tool server {server_name} wasn't healthy")
-        recorder = self.tools.recorder(host, TOOL_PORT, tool)
+        host = await self._use_tool_server(server)
         try:
-            event = {"type": "ended", "status": "interrupted", "at": now(), "run": {"trigger": cut["trigger"], "error": "The harness restarted while it ran."}}
-            text, is_error = await recorder.send({"run": run_id, "set": cut["set"], "agent": cut["agent"], "seq": cut["seq"], "event": event})
-            if is_error:
-                raise RunError(text[:300])
+            check = server.healthcheck
+            if check is None or not await self.tools.healthy(host, TOOL_PORT, check.path, check.timeout_seconds):
+                raise RunError(f"its tool server {server_name} wasn't healthy")
+            recorder = self.tools.recorder(host, TOOL_PORT, tool)
+            try:
+                event = {"type": "ended", "status": "interrupted", "at": now(), "run": {"trigger": cut["trigger"], "error": "The harness restarted while it ran."}}
+                text, is_error = await recorder.send({"run": run_id, "set": cut["set"], "agent": cut["agent"], "seq": cut["seq"], "event": event})
+                if is_error:
+                    raise RunError(text[:300])
+            finally:
+                await recorder.close()
         finally:
-            await recorder.close()
+            await self._release_tool_server(server)
 
     # MARK: Schedules
 

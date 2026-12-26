@@ -48,13 +48,18 @@ class FakeLauncher:
         self.run_dir = run_dir
         self.started = []
         self.cleared = []  # (set, agent, runs kept) each time it's asked to clear leftovers
+        self.tool_servers = []  # ("up" | "down", tool server) as each is started or stopped
 
     def clear_agents(self, set_name=None, agent_id=None, keep=frozenset()):
         self.cleared.append((set_name, agent_id, keep))
         return []
 
     def ensure_tool_server(self, server):
+        self.tool_servers.append(("up", server.name))
         return "demo-host"
+
+    def stop_tool_server(self, server):
+        self.tool_servers.append(("down", server.name))
 
     def start_agent(self, run_id, set_name, agent_id):
         self.started.append(run_id)
@@ -163,6 +168,50 @@ async def test_a_tool_call_is_reviewed_run_and_answered(setup):
     assert [r["seq"] for r in tools.recorded] == list(range(len(events)))
     assert {(r["run"], r["set"], r["agent"]) for r in tools.recorded} == {(meta["id"], "demo", "assistant")}
     assert tools.recorded[-1]["event"]["run"]["counts"]["tool_calls"] == 1
+
+
+async def test_a_tool_server_stops_once_its_run_ends(setup):
+    # Started for the run and stopped once it's over, after its record's last event (the user's
+    # choice, 2026-12-26): nothing of one run is left in it for the next.
+    adapter = FakeAdapter([{"calls": [call("demo__now")]}, {"content": "It is noon."}])
+    engine, tools = engine_for(setup, adapter)
+    meta = await engine.start("demo", "assistant", "Begin.", "test")
+    run, events = await finished(engine, meta)
+    assert run["status"] == "finished", run
+    assert engine.launcher.tool_servers == [("up", "demo"), ("down", "demo")]
+    assert tools.recorded[-1]["event"]["type"] == "ended" and engine.tool_users == {}
+
+
+async def test_a_failed_run_stops_its_tool_server_too(setup):
+    adapter = FakeAdapter([])
+    engine, tools = engine_for(setup, adapter)
+    tools.list_tools = None  # (calling it fails: the run fails while its tools are got ready)
+    meta = await engine.start("demo", "assistant", "Begin.", "test")
+    run, _ = await finished(engine, meta)
+    assert run["status"] == "failed"
+    assert engine.launcher.tool_servers == [("up", "demo"), ("down", "demo")]
+
+
+async def test_a_tool_server_two_runs_use_stops_after_both(setup):
+    engine, _ = engine_for(setup, FakeAdapter([]))
+    server = engine.load_config().sets["demo"].tool_servers["demo"]
+    await engine._use_tool_server(server)
+    await engine._use_tool_server(server)
+    await engine._release_tool_server(server)
+    assert ("down", "demo") not in engine.launcher.tool_servers
+    await engine._release_tool_server(server)
+    assert engine.launcher.tool_servers[-1] == ("down", "demo") and engine.tool_users == {}
+
+
+async def test_a_stopped_tool_servers_way_out_is_closed(setup):
+    with_egress(setup)
+    egress = FakeEgress([[], []])
+    adapter = FakeAdapter([{"content": "Nothing to do."}])
+    engine, _ = egress_engine(setup, adapter, egress)
+    meta = await engine.start("demo", "assistant", "Begin.", "test")
+    run, _ = await finished(engine, meta)
+    assert run["status"] == "finished", run
+    assert egress.given and egress.rules == {}
 
 
 async def wait_for_hold(engine):
@@ -525,10 +574,16 @@ class FakeEgress:
     """The relay's control: each snapshot is the next of those given."""
 
     def __init__(self, snapshots):
-        self.snapshots, self.rules, self.asked = list(snapshots), {}, []
+        self.snapshots, self.rules, self.asked, self.given = list(snapshots), {}, [], []
 
     def set_rule(self, address, set_name, tool, hosts):
         self.rules[address] = (set_name, tool, hosts)
+        self.given.append((address, set_name, tool, hosts))
+
+    def drop_rule(self, set_name, tool):
+        kept = {a: r for a, r in self.rules.items() if r[:2] != (set_name, tool)}
+        dropped, self.rules = len(kept) != len(self.rules), kept
+        return dropped
 
     async def push(self):
         return True
@@ -561,7 +616,7 @@ async def test_a_calls_connections_are_recorded_and_reviewed_before_the_agent_se
     engine, _ = egress_engine(setup, adapter, egress)
     meta = await engine.begin("demo", "assistant", "schedule")
     run, events = await finished(engine, meta)
-    assert egress.rules == {"10.9.0.2": ("demo", "demo", ("api.example.com:443",))}
+    assert egress.given == [("10.9.0.2", "demo", "demo", ("api.example.com:443",))]
     result = next(e for e in events if e["type"] == "tool_result")
     assert result["connections"] == [{"host": "api.example.com", "port": 443, "allowed": True, "reason": "", "up": 300, "down": 4000, "new": True}]
     review = next(e for e in events if e["type"] == "connections_review")

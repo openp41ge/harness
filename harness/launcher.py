@@ -172,12 +172,20 @@ class Launcher:
             pass
         self.client.images.pull(image, auth_config=login)
 
-    def clear_tools(self, set_name: str, keep: frozenset[str] = frozenset()) -> list[str]:
-        """Removes the set's tool servers but those named in keep: gone from its config, or the set
-        itself gone. Says which."""
+    def stop_tool_server(self, server: ToolServer) -> None:
+        """Removes the tool server: no live run uses it (the user's choice, 2026-12-26)."""
+        try:
+            self.client.containers.get(tool_host(server)).remove(force=True)
+        except self.docker.errors.NotFound:
+            pass
+
+    def clear_tools(self, set_name: str | None = None, keep: frozenset[str] = frozenset()) -> list[str]:
+        """Removes the set's tool servers (every set's, with none named) but those named in keep:
+        gone from its config, the set itself gone, or left from before a restart. Says which."""
         gone = []
-        for container in self.client.containers.list(all=True, filters={"label": [f"{LABEL}=tool", f"{LABEL}.set={set_name}"]}):
-            name = container.name.removeprefix(f"harness-tool-{set_name}-")
+        labels = [f"{LABEL}=tool"] + ([f"{LABEL}.set={set_name}"] if set_name else [])
+        for container in self.client.containers.list(all=True, filters={"label": labels}):
+            name = container.name.removeprefix(f"harness-tool-{set_name}-") if set_name else container.name.removeprefix("harness-tool-")
             if name in keep:
                 continue
             try:

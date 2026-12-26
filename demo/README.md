@@ -5,7 +5,8 @@ and the manifests that tie them together. Use it to try a harness out, or copy t
 start your own.
 
 The agent wakes every six hours, asks its tool server for the time, saves a note of it, and says
-how many notes it has. Nothing needs credentials, and nothing is kept once the tool server stops.
+how many notes it has. Nothing needs credentials, and nothing is kept once the tool server stops,
+which it does after each run, so each run starts with no notes.
 
 ## What's here
 

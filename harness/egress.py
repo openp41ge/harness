@@ -259,6 +259,13 @@ class Link:
         self.rules = {a: r for a, r in self.rules.items() if (r["set"], r["tool"]) != (set_name, tool)}
         self.rules[address] = {"set": set_name, "tool": tool, "hosts": list(hosts)}
 
+    def drop_rule(self, set_name: str, tool: str) -> bool:
+        """The tool server stopped: its address may be another's next. Says whether it had a rule."""
+        kept = {a: r for a, r in self.rules.items() if (r["set"], r["tool"]) != (set_name, tool)}
+        dropped = len(kept) != len(self.rules)
+        self.rules = kept
+        return dropped
+
     async def _ask(self, request: dict[str, Any]) -> dict[str, Any]:
         assert self.reader and self.writer
         request = {**request, "req": next(self.ids)}
