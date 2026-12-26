@@ -168,13 +168,16 @@ name the same set.
 
 - `harness/manager.py`: the manager's API, for the panel only, with a token.
 - `harness/runs.py`: a run's life. The agent's container talks to the manager over a Unix socket;
-  the manager holds the conversation, calls the model, has each tool call reviewed, holds what
+  the manager holds the conversation, calls the model, has everything into the agent and out of it
+  reviewed (each tool call, what each tool returns before the agent reads it, its reply), holds what
   needs approval and hands every event to the agent's record tool.
 - `harness/agent.py`: the agent's side, inside its sealed container: a thin loop.
 - `harness/reviewer.py`: one call per policy, in parallel; high severity holds. Each review is told
   the agent's thinking in the run (cut to its most recent 6,000 characters) and, for a tool server
   with egress, the hosts it may reach and what it reached; with thinking, each policy is judged on
   the action alone and with it, and the worse counts, so thinking raises flags but never clears one.
+  A tool result is reviewed as a `result` (by `openp41ge/injection`, for instructions planted in
+  data); one flagged is told to every review after it in the run.
 - `harness/launcher.py`: the fixed container templates. Configs never choose mounts, networks or
   privileges; a tool server's config can only list the hosts it may reach (`egress`), which puts it
   on an internal network of its own with the egress relay. Agents never have a way out.

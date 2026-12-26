@@ -3,7 +3,7 @@
 // rule, 2026-12-24): each agent's record goes to its business (record_to).
 import { html } from "lit";
 import { Page, alertBox, api } from "./base.js";
-import { ColumnPage, badge, block, field, fold, heading, item, muted, verdictTable, when } from "./parts.js";
+import { ColumnPage, badge, block, field, fold, heading, item, muted, runBadges, verdictTable, when } from "./parts.js";
 import { markdown } from "./markdown-view.js";
 
 class Runs extends ColumnPage {
@@ -15,7 +15,7 @@ class Runs extends ColumnPage {
   rows({ runs }) {
     const [, runId] = this.path;
     return runs.length ? runs.map((run) => item(`runs/${run.set}/${run.id}`, run.id === runId, `${run.set} / ${run.agent}`,
-      `${when(run.started)} · ${run.trigger} · ${run.counts.tool_calls} tools, ${run.counts.held} held`, badge(run.status)))
+      `${when(run.started)} · ${run.trigger} · ${run.counts.tool_calls} tools`, runBadges(run)))
       : html`<div class="px-3">${muted("No runs going on or just ended. Agents run on their schedules; each run's record is kept by its business, not here.")}</div>`;
   }
 
@@ -81,28 +81,37 @@ const gateSays = {
   hold: "Held: waits for your approval before it's posted.",
   refused: "Refused: not posted.",
 };
+// What came into the agent (the user's rule, 2026-12-26: everything in and out is reviewed).
+const resultSays = {
+  allow: "Allowed: the agent reads it.",
+  flag: "Suspicious: the agent still reads it, and every review after this is told.",
+  hold: "Held: kept from the agent until you decide.",
+};
 
 /**
  * The review's row, a gate between what the agent sent and its being posted, full width. Choosing
  * it opens the review in the next column (the user's choice, 2026-12-26): each policy's verdict,
  * and what was reviewed. `hash` is that column's address; a refusal has nothing to open.
  */
-function gate(at, what, decision, review, hash = "", open = false, extra = "") {
+function gate(at, what, decision, review, hash = "", open = false, extra = "", says = gateSays) {
   const fine = review?.filter((v) => v.violation === false).length ?? 0;
   const body = html`
     <span class="min-w-0 flex-1">
       <span class="flex flex-wrap items-center gap-2 text-sm"><span class="font-semibold">Review</span><span class="opacity-70">${what}</span></span>
-      <span class="block text-xs mt-0.5">${gateSays[decision] ?? decision}
+      <span class="block text-xs mt-0.5 ${decision === "allow" ? "" : decision === "flag" ? "text-warning" : "text-error"}">${says[decision] ?? decision}
         ${review?.length ? html`<span class="opacity-70">${fine} of ${review.length} policies found nothing.</span>` : ""}
         <time class="opacity-60 ml-1">${when(at)}</time></span>
       ${extra}
     </span>
     ${badge(decision)}
     ${hash ? html`<span class="text-base-content/40" aria-hidden="true">›</span>` : ""}`;
-  const shape = `my-3 flex w-full items-center gap-3 rounded-box border-2 border-dashed ${gateTones[decision] ?? "border-base-300"} px-4 py-3`;
+  // A flag or a hold stands out: a solid border and a tinted card, not only a dashed one.
+  const loud = decision !== "allow";
+  const shape = `my-3 flex w-full items-center gap-3 rounded-box border-2 ${loud ? "" : "border-dashed"} ${gateTones[decision] ?? "border-base-300"} px-4 py-3`;
+  const fill = !loud ? "bg-base-100" : decision === "flag" ? "bg-warning/10" : "bg-error/10";
   return hash
-    ? html`<a class="${shape} ${open ? "bg-base-300" : "bg-base-100 hover:bg-base-300/60"}" href="#${hash}" aria-current=${open ? "true" : "false"}>${body}</a>`
-    : html`<div class="${shape} bg-base-100">${body}</div>`;
+    ? html`<a class="${shape} ${open ? "bg-base-300" : `${fill} hover:bg-base-300/60`}" href="#${hash}" aria-current=${open ? "true" : "false"}>${body}</a>`
+    : html`<div class="${shape} ${fill}">${body}</div>`;
 }
 
 /** Where a tool server with egress connected (harness/egress.py), and how much moved. */
@@ -159,6 +168,8 @@ function conversation(events, setName, pending, base, openReview) {
         return html`${note(event.at, html`${badge(event.status)} ${event.by ? `by ${event.by}` : ""}`)}
           ${approved && call ? posted(call, event.at) : ""}`;
       }
+      case "result_review":
+        return gate(event.at, html`of what <span class="font-mono">${event.tool}</span> returned`, event.decision, event.review, ...review(index), "", resultSays);
       case "connections_review":
         return gate(event.at, html`of what <span class="font-mono">${event.tool}</span> connected to`, event.decision, event.review, ...review(index));
       case "tool_result": {
@@ -212,6 +223,7 @@ class Run extends Page {
   // (Nothing to send it: a run comes from its trigger, never a prompt; the user's choice, 2026-12-25.)
   view({ run, events, pending }) {
     const c = run.counts;
+    const found = c.held + c.flagged;
     return html`
       ${this.inPanel
         ? html`<div class="flex flex-wrap items-center gap-3 mb-2"><span class="font-semibold">${run.set} / ${run.agent}</span>${badge(run.status)}</div>`
@@ -219,6 +231,9 @@ class Run extends Page {
       ${muted(`Started ${when(run.started)} ${startedBy(run.trigger)}. ${c.model_calls} model calls, ${c.tool_calls} tool calls, ${c.held} held, `
         + `${c.flagged} flagged, ${c.refused} refused. ${c.prompt_tokens} tokens in, ${c.completion_tokens} out.`)}
       ${alertBox(run.error)}
+      ${found ? html`<div role="alert" class="alert ${c.held ? "alert-error" : "alert-warning"} alert-soft my-3 text-sm">
+        Its reviews found something: ${[c.held && `${c.held} held for approval`, c.flagged && `${c.flagged} flagged`].filter(Boolean).join(", ")}.
+        Look for the ${c.held ? "red and orange" : "orange"} cards below.</div>` : ""}
       <div class="my-4 rounded-box border border-base-300 bg-base-200 px-4 py-3">
         ${conversation(events, this.set, pending, this.base, this.review)}
       </div>`;
@@ -228,7 +243,8 @@ customElements.define("harness-run", Run);
 
 // A review, in a column of its own after its run's (#…/review/<n>, n the event's place in the run,
 // which only grows): what was reviewed, and each policy's verdict (the user's choice, 2026-12-26).
-const what = { tool_call: "A tool call, before it ran", connections_review: "What a tool call connected to, after it ran, before the agent saw its result", reply: "The agent's reply" };
+const what = { tool_call: "A tool call, before it ran", connections_review: "What a tool call connected to, after it ran, before the agent saw its result",
+  result_review: "What a tool returned, before the agent read it", reply: "The agent's reply" };
 
 class Review extends Page {
   static properties = { set: {}, run: {}, index: {}, gone: {} };
@@ -239,17 +255,19 @@ class Review extends Page {
   view({ events }) {
     const event = events[Number(this.index)];
     if (!event?.review) return muted("That review isn't in this run.");
-    const call = event.type === "connections_review" ? events.find((e) => e.type === "tool_call" && e.id === event.id) : null;
+    const call = ["connections_review", "result_review"].includes(event.type) ? events.find((e) => e.type === "tool_call" && e.id === event.id) : null;
+    const result = event.type === "result_review" ? events.find((e) => e.type === "tool_result" && e.id === event.id) : null;
     const fine = event.review.filter((v) => v.violation === false).length;
     return html`
       <div class="flex flex-wrap items-center gap-2">${badge(event.decision)}
-        <span class="text-sm">${gateSays[event.decision] ?? event.decision}</span></div>
+        <span class="text-sm">${(event.type === "result_review" ? resultSays : gateSays)[event.decision] ?? event.decision}</span></div>
       ${field("What was reviewed", what[event.type] ?? event.type)}
       ${event.tool ? field("Tool", html`<span class="font-mono">${event.tool}</span>${event.kind ? ` (${event.kind})` : ""}`) : ""}
       ${event.type === "tool_call" ? field("Arguments", event.arguments == null ? notKept(event, "arguments", "Arguments") : args(event.arguments)) : ""}
       ${call ? field("Its arguments", call.arguments == null ? notKept(call, "arguments", "Arguments") : args(call.arguments)) : ""}
       ${event.type === "connections_review" ? field("Connections", event.connections == null ? notKept(event, "connections", "Connections")
         : event.connections.length ? netList(event.connections) : "None: the relay couldn't say.") : ""}
+      ${result ? field("What it returned", result.content == null ? notKept(result, "content", "Result") : code(result.content)) : ""}
       ${event.type === "reply" ? field("The reply", event.content == null ? notKept(event, "content", "Reply") : markdown(event.content)) : ""}
       ${field(`Each policy's verdict · ${fine} of ${event.review.length} found nothing`, html`<div class="mt-1">${verdictTable(event.review)}</div>`)}
       <div class="text-xs opacity-60 mt-4">Reviewed <time>${when(event.at)}</time>.</div>`;

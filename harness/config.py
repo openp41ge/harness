@@ -39,8 +39,10 @@ def check_policy_id(value: Any, what: str) -> str:
         raise ConfigError(f"{what} is namespaced, as <namespace>/<name> (such as openp41ge/credentials), each lower case letters, digits and dashes (got {value!r}).")
     return value
 
-# What a tool does, so each policy only reviews the kinds it applies to.
-KINDS = ("read", "write", "network", "exec", "reply")
+# What a tool does, so each policy only reviews the kinds it applies to. reply is the agent's own
+# answer, and result what a tool returned to it, before it reads it: everything into an agent and
+# out of it is reviewed (the user's rule, 2026-12-26). Neither is a tool's own kind.
+KINDS = ("read", "write", "network", "exec", "reply", "result")
 # A record tool takes a run's record from the manager, never a call from the model, so no policy
 # reviews it: the harness keeps no records itself (the user's rule, 2026-12-24).
 RECORD = "record"
@@ -267,7 +269,7 @@ def parse_tool_server(set_: CredentialSet, name: str, data: Any) -> ToolServer:
     for tool, kind in tools.items():
         if not isinstance(tool, str) or not TOOL_NAME.match(tool):
             raise ConfigError(f"Tool server {name}: {tool!r} isn't a tool name.")
-        if kind != RECORD and (kind not in KINDS or kind == "reply"):
+        if kind != RECORD and (kind not in KINDS or kind in ("reply", "result")):
             raise ConfigError(f"Tool server {name}: tool {tool}'s kind must be read, write, network, exec or record.")
     credentials = _strings(data.get("credentials"), f"Tool server {name}: credentials")
     for credential in credentials:

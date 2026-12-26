@@ -7,7 +7,7 @@
 // (…/approvals), its set (…/set) and each of its tool servers (…/tools/<server>).
 import { html } from "lit";
 import { Page, api } from "./base.js";
-import { ColumnPage, badge, block, field, group, item, muted, opener, openers, table, when } from "./parts.js";
+import { ColumnPage, badge, block, runBadges, field, group, item, muted, opener, openers, table, when } from "./parts.js";
 import { markdown } from "./markdown-view.js";
 import { reviewColumn } from "./runs.js";
 import { describeCron, describeSeconds } from "./cron.js";
@@ -139,7 +139,7 @@ class AgentRuns extends Page {
     const mine = runs.filter((run) => run.set === this.set && run.agent === this.agent);
     if (!mine.length) return muted("None going on or just ended. Its record is kept by its business, not here.");
     return mine.map((run) => item(`${this.base}/${run.id}`, run.id === this.open, when(run.started),
-      `${run.trigger} · ${run.counts.tool_calls} tools, ${run.counts.held} held, ${run.counts.flagged} flagged`, badge(run.status)));
+      `${run.trigger} · ${run.counts.tool_calls} tools`, runBadges(run)));
   }
 }
 customElements.define("harness-agent-runs", AgentRuns);

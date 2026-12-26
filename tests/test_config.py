@@ -22,7 +22,7 @@ def test_example_config_and_policies_load():
 
 def test_every_policy_is_well_formed():
     policies = config.load_policies(POLICIES)
-    assert len(policies) == 8
+    assert len(policies) == 9
     for policy in policies.values():
         assert "## Violations" in policy.text and "## Not violations" in policy.text
 

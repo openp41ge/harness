@@ -17,6 +17,10 @@
       "base": true
     },
     {
+      "id": "openp41ge/injection",
+      "base": true
+    },
+    {
       "id": "openp41ge/obfuscation",
       "base": true
     },

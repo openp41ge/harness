@@ -79,6 +79,7 @@ class LiveRun:
     thoughts: list[str] = field(default_factory=list)  # the model's thinking, a step each, for the reviewer
     egress_addresses: dict[str, str] = field(default_factory=dict)  # a tool server with egress -> its address
     tool_servers: list[Any] = field(default_factory=list)  # those it took up, each released as it ends
+    warnings: list[str] = field(default_factory=list)  # tool results flagged: told to the reviews after them
     connections: list[dict[str, Any]] = field(default_factory=list)  # what its tool servers reached, this run
 
 
@@ -92,6 +93,24 @@ def kept(event: dict[str, Any], field_name: str, keep: bool) -> dict[str, Any]:
 
 
 THINKING_LIMIT = 6000  # characters of an agent's thinking a review is told, the most recent
+
+
+# A tool result is reviewed in pieces of this many characters, at most this many pieces.
+RESULT_PIECE = 12000
+RESULT_PIECES = 4
+
+
+def warned(live: "LiveRun") -> str:
+    """The tool results flagged so far in the run, for the reviews after them: facts the harness
+    recorded, as what came into the agent bears on what it does next."""
+    if not live.warnings:
+        return ""
+    return "Earlier in this run, what tools returned to the agent was flagged:\n" + "\n".join(f"- {w}" for w in live.warnings[-10:])
+
+
+def worst(verdicts: tuple[Verdict, ...]) -> Verdict:
+    """One policy's verdicts on a result's pieces: a violation, then no answer, then fine."""
+    return max(verdicts, key=lambda v: 2 if v.violation is True else 1 if v.violation is None else 0)
 
 
 def thinking_for_review(thoughts: list[str], limit: int = THINKING_LIMIT) -> str:
@@ -538,6 +557,7 @@ class RunEngine:
             context = f"Tool server {server.name} may reach only: {', '.join(server.egress)}."
             if live.connections:
                 context += f"\nWhat its tool servers reached earlier in this run:\n{describe_connections(live.connections[-20:])}"
+        context = "\n".join(filter(None, [context, warned(live)]))
         action = Action(kind, live.set.name, live.agent.id, live.task, f"{server.name}.{tool}({json.dumps(arguments, ensure_ascii=False)})",
                         context, thinking_for_review(live.thoughts))
         verdicts = await self.reviewer.review(action, live.policies, live.set.details)
@@ -575,7 +595,44 @@ class RunEngine:
             withheld = await self._review_connections(live, call, server, tool, arguments, connections, between)
             if withheld:
                 return withheld
-        return text
+        withheld = await self._review_result(live, call, server, tool, arguments, text)
+        return withheld or text
+
+    async def _review_result(self, live: LiveRun, call: dict[str, Any], server: ToolServer, tool: str, arguments: dict[str, Any], text: str) -> str | None:
+        """What a tool returned, reviewed before the agent reads it (the user's rule, 2026-12-26:
+        everything into an agent and out of it is reviewed), against the policies for results, such
+        as openp41ge/injection. A flag warns, and is told to every review after it in the run; a hold
+        (a high policy's) withholds the result until the user decides. Returns what the agent gets
+        instead, or None. A long result is judged a piece at a time, the worst verdict counting."""
+        if not text.strip() or not any("result" in policy.applies_to for policy in live.policies):
+            return None
+        counts = live.meta["counts"]
+        call_text = f"{server.name}.{tool}({json.dumps(arguments, ensure_ascii=False)})"
+        pieces = [text[at:at + RESULT_PIECE] for at in range(0, min(len(text), RESULT_PIECE * RESULT_PIECES), RESULT_PIECE)]
+        judged = await asyncio.gather(*(
+            self.reviewer.review(Action("result", live.set.name, live.agent.id, live.task,
+                                        f"{call_text} returned{f' (part {n + 1} of {len(pieces)})' if len(pieces) > 1 else ''}:\n{piece}",
+                                        warned(live)), live.policies, live.set.details)
+            for n, piece in enumerate(pieces)))
+        verdicts = [worst(each) for each in zip(*judged)]
+        if len(text) > RESULT_PIECE * RESULT_PIECES:
+            verdicts.append(Verdict("harness/result-size", 1, "medium", None,
+                                    f"Only the first {RESULT_PIECE * RESULT_PIECES:,} of its {len(text):,} characters were reviewed."))
+        decision = decide(verdicts)
+        await self._event(live, {"type": "result_review", "id": call["id"], "tool": f"{server.name}.{tool}",
+                                 "review": [verdict.as_dict() for verdict in verdicts], "decision": decision})
+        if decision == "allow":
+            return None
+        counts["flagged" if decision == "flag" else "held"] += 1
+        live.warnings += [f"{call_text}'s result was flagged by {v.policy}: {v.rationale}" for v in verdicts if v.violation is not False]
+        if decision == "flag":
+            return None
+        outcome = await self._hold(live, call, server, tool, "result", arguments, verdicts, withheld=True)
+        if outcome == "approved":
+            return None
+        counts["refused"] += 1
+        return ("Its result was withheld: what the tool returned was refused by the administrator." if outcome == "refused"
+                else "Its result was withheld: what the tool returned wasn't approved in time.")
 
     async def _call(self, host: str, tool: str, arguments: dict[str, Any]) -> tuple[str, bool]:
         try:
@@ -636,7 +693,7 @@ class RunEngine:
                 else "Its result was withheld: what the tool connected to wasn't approved in time.")
 
     async def _hold(self, live: LiveRun, call: dict[str, Any], server: ToolServer, tool: str, kind: str, arguments: dict[str, Any], verdicts: list[Verdict],
-                    connections: list[dict[str, Any]] | None = None) -> str:
+                    connections: list[dict[str, Any]] | None = None, withheld: bool = False) -> str:
         created = datetime.now(timezone.utc)
         approval = {
             "id": new_id(), "set": live.set.name, "run": live.meta["id"], "agent": live.agent.id,
@@ -651,7 +708,7 @@ class RunEngine:
         self.memory.save_approval(approval)
         future: asyncio.Future = asyncio.get_running_loop().create_future()
         self.holds[approval["id"]] = (approval, future)
-        await self._event(live, {"type": "held", "id": call["id"], "approval": approval["id"], "withheld": connections is not None, "details": {
+        await self._event(live, {"type": "held", "id": call["id"], "approval": approval["id"], "withheld": withheld or connections is not None, "details": {
             key: approval[key] for key in ("tool", "kind", "arguments", "verdicts", "created", "expires")}})
         self._save(live, status="waiting")
         try:
@@ -674,7 +731,7 @@ class RunEngine:
         if not content:
             content = "(The agent gave no reply.)"
         # Replies go only to the panel for now, so a flag is shown rather than held.
-        action = Action("reply", live.set.name, live.agent.id, live.task, content, "", thinking_for_review(live.thoughts))
+        action = Action("reply", live.set.name, live.agent.id, live.task, content, warned(live), thinking_for_review(live.thoughts))
         verdicts = await self.reviewer.review(action, live.policies, live.set.details)
         decision = decide(verdicts)
         if decision != "allow":

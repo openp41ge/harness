@@ -14,6 +14,10 @@ const tones = {
 };
 export const badge = (text, kind = text) => html`<span class="badge badge-sm ${tones[kind] ?? "badge-neutral"}">${text}</span>`;
 
+/** A run's badges in a list: what its reviews found, if anything, then its status. */
+export const runBadges = (run) => html`<span class="flex shrink-0 items-center gap-1">
+  ${run.counts.held ? badge(`${run.counts.held} held`, "hold") : ""}${run.counts.flagged ? badge(`${run.counts.flagged} flagged`, "flag") : ""}${badge(run.status)}</span>`;
+
 export const heading = (text, ...after) => html`<div class="flex flex-wrap items-center gap-3 mb-4"><h1 class="text-2xl font-bold">${text}</h1>${after}</div>`;
 export const muted = (text) => html`<p class="text-sm text-base-content/60">${text}</p>`;
 export const block = (text) => html`<pre class="whitespace-pre-wrap break-words bg-base-200 rounded-box p-3 my-2 text-xs font-mono max-h-96 overflow-auto">${text}</pre>`;
