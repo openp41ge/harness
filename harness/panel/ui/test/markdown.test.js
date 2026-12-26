@@ -55,3 +55,10 @@ test("what isn't Markdown stays text: snake_case, lone stars, HTML", () => {
   assert.deepEqual(inline("<script>alert(1)</script>"), [{ type: "text", text: "<script>alert(1)</script>" }]);
   assert.deepEqual(inline("\\*not em\\*"), [{ type: "text", text: "*not em*" }]);
 });
+
+test("an agent's instructions, wrapped in YAML, read as sentences and steps", () => {
+  const read = blocks("You look after the shared inbox. Each time\nyou're started:\n\n1. Read every message.\n2. Answer what you can: a customer gets\n   a short reply.\n\nThen reply in one line.");
+  assert.deepEqual(read.map((b) => b.type), ["paragraph", "list", "paragraph"]);
+  assert.deepEqual(read[0].content, [{ type: "text", text: "You look after the shared inbox. Each time you're started:" }]);
+  assert.deepEqual(read[1].items[1][0].content, [{ type: "text", text: "Answer what you can: a customer gets a short reply." }]);
+});

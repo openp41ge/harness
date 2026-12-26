@@ -8,6 +8,7 @@
 import { html } from "lit";
 import { Page, api } from "./base.js";
 import { ColumnPage, badge, block, field, group, item, muted, opener, openers, table, when } from "./parts.js";
+import { markdown } from "./markdown-view.js";
 import { reviewColumn } from "./runs.js";
 import { describeCron, describeSeconds } from "./cron.js";
 
@@ -94,7 +95,7 @@ function agentPanel(overview, set, agent, base, sub, open) {
       opener("Set", `${base}/set`, sub === "set", `${set.name}: its set.yaml`),
     )}
     ${row("Id", html`<code>${agent.id}</code> in <code>${set.name}</code>`)}
-    ${row("Instructions", block(agent.instructions))}
+    ${row("Instructions", html`<div class="rounded-box bg-base-300/60 px-4 py-3">${markdown(agent.instructions)}</div>`)}
     ${row("Tool servers", agent.tools.length ? openers(...agent.tools.map((name) => {
       const server = set.tool_servers.find((t) => t.name === name);
       return opener(name, `${base}/tools/${name}`, sub === "tools" && open === name, Object.entries(server?.tools ?? {}).map(([n, k]) => `${n}: ${k}`).join(", "));
