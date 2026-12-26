@@ -25,7 +25,7 @@ class Agents extends ColumnPage {
   rows(overview) {
     const [setName, agentId] = this.path;
     return overview.sets.map((set) => html`
-      ${group(set.description ? `${set.name} · ${set.description}` : set.name)}
+      ${group(set.name)}
       ${set.agents.length ? set.agents.map((agent) => item(`agents/${set.name}/${agent.id}`, setName === set.name && agentId === agent.id, agent.name,
         agent.schedule ? `${agent.id} · ${runsWhen(agent.schedule, set.timezone)}` : `${agent.id} · no schedule`))
         : html`<div class="px-3">${muted("No agents in this set.")}</div>`}`);
