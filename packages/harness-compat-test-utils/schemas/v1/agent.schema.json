@@ -117,6 +117,11 @@
                 "type": "string",
                 "pattern": "\\S",
                 "description": "The run's only message: its task."
+              },
+              "catch_up_window": {
+                "type": "string",
+                "pattern": "^[1-9][0-9]*[mhd]$",
+                "description": "How long after it came due a run missed while the harness was down is still made up, once, when it's back: such as 90m, 2h or 1d, up to 7 days. Without it, a missed run waits for the next time it's due."
               }
             }
           }
@@ -142,6 +147,11 @@
               "type": "string",
               "pattern": "\\S",
               "description": "The run's only message: its task."
+            },
+            "catch_up_window": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*[mhd]$",
+              "description": "How long after it came due a run missed while the harness was down is still made up, once, when it's back: such as 90m, 2h or 1d, up to 7 days. Without it, a missed run waits for the next time it's due."
             }
           }
         },

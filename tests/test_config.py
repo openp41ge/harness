@@ -146,3 +146,18 @@ def test_an_agent_has_no_idle_time_as_no_one_prompts_it():
     loaded = config.load(EXAMPLE, POLICIES)
     with pytest.raises(ConfigError, match="leave out idle_seconds"):
         config.parse_agent(loaded.policies, loaded.sets["demo"], "a", {"instructions": "x", "tools": ["demo"], "record_to": "demo.record", "idle_seconds": 300})
+
+
+def test_a_schedules_catch_up_window_is_a_length_of_time():
+    loaded = config.load(EXAMPLE, POLICIES)
+    base = {"instructions": "x", "tools": ["demo"], "record_to": "demo.record"}
+    parse = lambda schedule: config.parse_agent(loaded.policies, loaded.sets["demo"], "a", {**base, "schedule": schedule}).schedule  # noqa: E731
+    assert parse({"cron": "0 4 * * *", "message": "m"}).catch_up_window == 0
+    assert parse({"cron": "0 4 * * *", "message": "m", "catch_up_window": "90m"}).catch_up_window == 5400
+    assert parse({"cron": "0 4 * * *", "message": "m", "catch_up_window": "2h"}).catch_up_window == 7200
+    assert parse({"cron": "0 4 * * *", "message": "m", "catch_up_window": "7d"}).catch_up_window == 7 * 86400
+    for wrong in ("0h", "2 hours", "8d", 120):
+        with pytest.raises(ConfigError, match="catch_up_window"):
+            parse({"cron": "0 4 * * *", "message": "m", "catch_up_window": wrong})
+    with pytest.raises(ConfigError, match="a schedule holds"):
+        parse({"cron": "0 4 * * *", "message": "m", "catch_up": "2h"})

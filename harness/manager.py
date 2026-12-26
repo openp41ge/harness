@@ -27,6 +27,7 @@ from .provider import OpenAICompatible, Provider
 from .memory import Memory
 from .reviewer import Reviewer
 from .runs import RunEngine, RunError
+from .state import State
 
 log = logging.getLogger("harness.manager")
 
@@ -42,6 +43,8 @@ class Settings:
         # as the manager's container sees them.
         self.api_dir = Path(env.get("HARNESS_API", "/api"))
         self.secrets_dir = Path(env.get("HARNESS_SECRETS", "/secrets"))
+        # The manager's own running state (harness/state.py): what's live, schedules, what's held.
+        self.state_dir = Path(env.get("HARNESS_STATE", "/state"))
         self.image = env.get("HARNESS_IMAGE", "harness:dev")
         # The harness assumes no model (the user's rule, 2026-12-24): the deployment names the one
         # model every agent runs on and its reviewer, and the manager won't start without them.
@@ -58,6 +61,10 @@ class Settings:
         self.hold_seconds = int(env.get("HARNESS_HOLD_SECONDS", "3600"))
         # How long an ended run stays in memory for the panel to show how it ended.
         self.linger_seconds = int(env.get("HARNESS_LINGER_SECONDS", "600"))
+
+
+class DrainBody(BaseModel):
+    on: bool
 
 
 class DecisionBody(BaseModel):
@@ -84,8 +91,12 @@ def create_app(settings: Settings, engine: RunEngine | None = None, client: http
                 load, Memory(settings.linger_seconds), model, settings.model, Reviewer(reviewer_adapter, settings.reviewer_model),
                 Launcher(settings.image, settings.host_run_dir, settings.host_secrets_dir, settings.model), MCPTools(), settings.run_dir,
                 max_concurrent=settings.max_concurrent, hold_seconds=settings.hold_seconds,
+                state=State(settings.state_dir),
             )
             await asyncio.to_thread(state["engine"].clear_leftovers)
+            # First, anything to catch up on: runs a restart cut off, runs held while it drained,
+            # schedules missed while it was down (the user's choice, 2026-12-26).
+            await state["engine"].recover()
             scheduler = asyncio.create_task(state["engine"].scheduler())
         yield
         if scheduler:
@@ -201,9 +212,23 @@ def create_app(settings: Settings, engine: RunEngine | None = None, client: http
             raise problem(error) from None
         return {"decided": True}
 
+    # Draining, before a deploy (harness/drain.py): live runs finish, nothing new starts, and
+    # schedules that come due are held until the manager's back (the user's choice, 2026-12-26).
+    @app.get("/api/drain", dependencies=[Depends(authorised)])
+    def drain_state() -> dict[str, Any]:
+        engine = run_engine()
+        return {"draining": engine.draining, "held": len(engine.state.data["held"]),
+                "live": [{"id": i, "set": l.set.name, "agent": l.agent.id, "status": l.meta.get("status")} for i, l in engine.live.items()]}
+
+    @app.post("/api/drain", dependencies=[Depends(authorised)])
+    def drain(body: DrainBody) -> dict[str, Any]:
+        run_engine().draining = body.on
+        log.info("Draining: %s.", "on, for a deploy" if body.on else "off")
+        return drain_state()
+
     @app.get("/api/health", dependencies=[Depends(authorised)])
     async def health() -> dict[str, Any]:
-        result: dict[str, Any] = {"live_runs": len(run_engine().live), "held": len(run_engine().holds)}
+        result: dict[str, Any] = {"live_runs": len(run_engine().live), "held": len(run_engine().holds), "draining": run_engine().draining}
         try:
             result["model"] = await run_engine().model.models()
         except Exception as error:

@@ -340,3 +340,103 @@ def test_leftover_agent_containers_are_removed_but_live_runs_kept():
     assert launcher.clear_agents("demo", "assistant", frozenset({"live-run"})) == ["old-run"]
     assert old.removed and not live.removed
     assert launcher.client.containers.filters == {"label": [f"{LABEL}=agent", f"{LABEL}.set=demo", f"{LABEL}.agent=assistant"]}
+
+
+# MARK: Draining and catching up (the user's choice, 2026-12-26)
+
+from datetime import datetime, timedelta, timezone  # noqa: E402
+
+from harness.state import State  # noqa: E402
+
+
+def scheduled(folder, cron="0 4 * * *", window=None):
+    agent_file = folder / "config" / "sets" / "demo" / "agents" / "assistant.yaml"
+    extra = f", catch_up_window: {window}" if window else ""
+    agent_file.write_text(agent_file.read_text() + f'schedule: {{cron: "{cron}", message: "Do the nightly job."{extra}}}\n')
+
+
+def engine_with_state(folder, adapter, state):
+    engine, tools = engine_for(folder, adapter)
+    engine.state = state
+    return engine, tools
+
+
+async def test_a_draining_harness_starts_nothing_new(setup):
+    engine, tools = engine_for(setup, FakeAdapter([]))
+    engine.draining = True
+    with pytest.raises(RunError, match="draining"):
+        await engine.start("demo", "assistant", "One", "test")
+
+
+async def test_the_state_file_holds_whats_running_and_none_of_its_data(setup):
+    state = State(setup / "state")
+    engine, tools = engine_with_state(setup, FakeAdapter([{"content": "The secret answer."}]), state)
+    meta = await engine.start("demo", "assistant", "A private question", "test")
+    kept = (setup / "state" / "state.json").read_text()
+    assert meta["id"] in kept and '"agent": "assistant"' in kept
+    await finished(engine, meta)
+    kept = (setup / "state" / "state.json").read_text()
+    assert meta["id"] not in kept
+    assert "private" not in kept and "secret" not in kept
+    assert oct((setup / "state" / "state.json").stat().st_mode & 0o777) == "0o600"
+
+
+async def test_a_run_cut_off_is_recorded_as_interrupted_and_started_again(setup):
+    scheduled(setup)
+    state = State(setup / "state")
+    state.run_started("r-old", "demo", "assistant", "schedule")
+    state.run_recorded("r-old", 7)
+    engine, tools = engine_with_state(setup, FakeAdapter([{"content": "Done."}]), State(setup / "state"))
+    await engine.recover()
+    interrupted = next(r for r in tools.recorded if r["run"] == "r-old")
+    assert interrupted["seq"] == 7 and interrupted["event"]["status"] == "interrupted"
+    (run_id,) = list(engine.live)
+    assert engine.memory.run("demo", run_id)["trigger"] == "restart of r-old"
+    await finished(engine, engine.live[run_id].meta)
+    assert State(setup / "state").data["live"] == {}
+
+
+async def test_runs_held_while_draining_start_once_its_back(setup):
+    scheduled(setup)
+    state = State(setup / "state")
+    due = datetime.now(timezone.utc)
+    state.hold("demo", "assistant", due)
+    state.hold("demo", "assistant", due)  # held twice: started once
+    engine, tools = engine_with_state(setup, FakeAdapter([{"content": "Done."}]), State(setup / "state"))
+    await engine.recover()
+    assert [engine.memory.run("demo", i)["trigger"] for i in engine.live] == ["held during a deploy"]
+    assert State(setup / "state").data["held"] == []
+
+
+async def test_a_missed_schedule_is_made_up_only_within_its_catch_up_window(setup):
+    # Due every minute, last fired 10 minutes ago: missed.
+    scheduled(setup, cron="* * * * *", window="1h")
+    state = State(setup / "state")
+    state.fired("demo", "assistant", datetime.now(timezone.utc) - timedelta(minutes=10))
+    engine, tools = engine_with_state(setup, FakeAdapter([{"content": "Done."}]), state)
+    await engine.recover()
+    (run_id,) = list(engine.live)
+    assert engine.memory.run("demo", run_id)["trigger"].startswith("catch-up of ")
+    await finished(engine, engine.live[run_id].meta)
+
+
+async def test_a_missed_schedule_outside_its_window_or_with_none_waits(setup):
+    # Due at 04:00 only, so the last time it was due is hours ago at most a day: outside a minute's window.
+    scheduled(setup, cron="0 4 * * *", window="1m")
+    state = State(setup / "state")
+    state.fired("demo", "assistant", datetime.now(timezone.utc) - timedelta(days=3))
+    engine, tools = engine_with_state(setup, FakeAdapter([]), state)
+    now = datetime.now(timezone.utc)
+    if now.hour == 4 and now.minute == 0:
+        pytest.skip("due this very minute")
+    await engine.recover()
+    assert engine.live == {}
+
+
+async def test_a_schedule_with_no_window_isnt_made_up(setup):
+    scheduled(setup, cron="* * * * *")
+    state = State(setup / "state")
+    state.fired("demo", "assistant", datetime.now(timezone.utc) - timedelta(minutes=10))
+    engine, tools = engine_with_state(setup, FakeAdapter([]), state)
+    await engine.recover()
+    assert engine.live == {}

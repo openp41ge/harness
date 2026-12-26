@@ -1070,6 +1070,141 @@ cases:
         latest_only: [logs.read_entries]
         triggers:
           - schedule: {cron: "@daily", message: "Check last night's logs."}
+  - name: "a schedule with a catch-up window"
+    valid: true
+    manifests: |
+      apiVersion: harness.openp41ge.dev/v1
+      kind: Set
+      metadata: {name: shop}
+      spec:
+        description: An example shop.
+        timezone: Europe/London
+        credentials: [registry, logs-reader]
+      ---
+      apiVersion: harness.openp41ge.dev/v1
+      kind: ToolServer
+      metadata: {name: logs, set: shop}
+      spec:
+        image: registry.example.com/shop/logs@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        pull_secret: registry
+        tools: {read_entries: read, record: record}
+        credentials: [logs-reader]
+        healthcheck: {path: /health}
+      ---
+      apiVersion: harness.openp41ge.dev/v1
+      kind: Agent
+      metadata: {name: nightly, set: shop}
+      spec:
+        instructions: Check last night's logs.
+        tools: [logs]
+        record_to: logs.record
+        policies: [reconnaissance]
+        keep: {tool_results: false}
+        latest_only: [logs.read_entries]
+        triggers:
+          - schedule: {cron: "0 4 * * *", message: "Check last night's logs.", catch_up_window: 2h}
+  - name: "a catch-up window that isn't a length of time"
+    valid: false
+    rule: schema
+    manifests: |
+      apiVersion: harness.openp41ge.dev/v1
+      kind: Set
+      metadata: {name: shop}
+      spec:
+        description: An example shop.
+        timezone: Europe/London
+        credentials: [registry, logs-reader]
+      ---
+      apiVersion: harness.openp41ge.dev/v1
+      kind: ToolServer
+      metadata: {name: logs, set: shop}
+      spec:
+        image: registry.example.com/shop/logs@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        pull_secret: registry
+        tools: {read_entries: read, record: record}
+        credentials: [logs-reader]
+        healthcheck: {path: /health}
+      ---
+      apiVersion: harness.openp41ge.dev/v1
+      kind: Agent
+      metadata: {name: nightly, set: shop}
+      spec:
+        instructions: Check last night's logs.
+        tools: [logs]
+        record_to: logs.record
+        policies: [reconnaissance]
+        keep: {tool_results: false}
+        latest_only: [logs.read_entries]
+        triggers:
+          - schedule: {cron: "0 4 * * *", message: "Check last night's logs.", catch_up_window: 2 hours}
+  - name: "a catch-up window over 7 days"
+    valid: false
+    rule: catch-up-window
+    manifests: |
+      apiVersion: harness.openp41ge.dev/v1
+      kind: Set
+      metadata: {name: shop}
+      spec:
+        description: An example shop.
+        timezone: Europe/London
+        credentials: [registry, logs-reader]
+      ---
+      apiVersion: harness.openp41ge.dev/v1
+      kind: ToolServer
+      metadata: {name: logs, set: shop}
+      spec:
+        image: registry.example.com/shop/logs@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        pull_secret: registry
+        tools: {read_entries: read, record: record}
+        credentials: [logs-reader]
+        healthcheck: {path: /health}
+      ---
+      apiVersion: harness.openp41ge.dev/v1
+      kind: Agent
+      metadata: {name: nightly, set: shop}
+      spec:
+        instructions: Check last night's logs.
+        tools: [logs]
+        record_to: logs.record
+        policies: [reconnaissance]
+        keep: {tool_results: false}
+        latest_only: [logs.read_entries]
+        triggers:
+          - schedule: {cron: "0 4 * * *", message: "Check last night's logs.", catch_up_window: 8d}
+  - name: "a schedule setting that isn't one"
+    valid: false
+    rule: schema
+    manifests: |
+      apiVersion: harness.openp41ge.dev/v1
+      kind: Set
+      metadata: {name: shop}
+      spec:
+        description: An example shop.
+        timezone: Europe/London
+        credentials: [registry, logs-reader]
+      ---
+      apiVersion: harness.openp41ge.dev/v1
+      kind: ToolServer
+      metadata: {name: logs, set: shop}
+      spec:
+        image: registry.example.com/shop/logs@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        pull_secret: registry
+        tools: {read_entries: read, record: record}
+        credentials: [logs-reader]
+        healthcheck: {path: /health}
+      ---
+      apiVersion: harness.openp41ge.dev/v1
+      kind: Agent
+      metadata: {name: nightly, set: shop}
+      spec:
+        instructions: Check last night's logs.
+        tools: [logs]
+        record_to: logs.record
+        policies: [reconnaissance]
+        keep: {tool_results: false}
+        latest_only: [logs.read_entries]
+        triggers:
+          - schedule: {cron: "0 4 * * *", message: "Check last night's logs.", catch_up: 2h}
   - name: "triggers and schedule both"
     valid: false
     rule: trigger-twice

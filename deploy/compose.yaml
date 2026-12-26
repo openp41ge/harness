@@ -41,6 +41,7 @@ services:
       HARNESS_HOST_SECRETS: ${HARNESS_HOME:?}/secrets
       HARNESS_SECRETS: /secrets
       HARNESS_API: /api
+      HARNESS_STATE: /state
       HARNESS_MODEL_URL: ${HARNESS_MODEL_URL:?the agents' model server}
       HARNESS_MODEL: ${HARNESS_MODEL:?the agents' model}
       HARNESS_REVIEWER_URL: ${HARNESS_REVIEWER_URL:?the reviewer's server}
@@ -54,6 +55,8 @@ services:
       # already controls Docker, which is root on the host, so this gives it nothing more.
       - ${HARNESS_HOME:?}/secrets:/secrets
       - ${HARNESS_HOME:?}/api:/api
+      # Its own running state (harness/state.py): what's live, schedules, what's held. Never a run's data.
+      - ${HARNESS_HOME:?}/state:/state
     networks:
       panel: {ipv4_address: 172.30.250.10}
       review: {}

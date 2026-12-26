@@ -1,10 +1,17 @@
 #!/bin/sh
 # Deploys the harness to its host: copies the code, builds the image, runs the tests in it, starts
 # the manager and panel, builds the images of its sources' tool servers, and submits the
-# deployment's config (deploy/submit.sh). Safe to run again. Usage: deploy/deploy.sh <settings file>, the
-# install's settings (deploy/settings.example.env says what they are).
+# deployment's config (deploy/submit.sh). Safe to run again. Usage: deploy/deploy.sh <settings file> [--force],
+# the install's settings (deploy/settings.example.env says what they are).
+#
+# Before the manager is replaced it's drained (harness/drain.py; the user's choice, 2026-12-26): it
+# starts nothing new and its live runs finish, for up to HARNESS_DRAIN_SECONDS (30 minutes unless
+# set). If they don't, the deploy stops and the harness carries on, unless --force, when they're cut
+# off and started again once it's back.
 set -eu
-settings=$(cd "$(dirname "${1:?usage: deploy/deploy.sh <settings file>}")" && pwd)/$(basename "$1")
+settings=$(cd "$(dirname "${1:?usage: deploy/deploy.sh <settings file> [--force]}")" && pwd)/$(basename "$1")
+force=0
+[ "${2:-}" = --force ] && force=1
 . "$settings"
 : "${HARNESS_SSH_HOST:?}" "${HARNESS_HOME:?}" "${HARNESS_MODEL_URL:?}" "${HARNESS_MODEL:?}"
 : "${HARNESS_REVIEWER_CONTAINER:?}" "${HARNESS_REVIEWER_URL:?}" "${HARNESS_REVIEWER_MODEL:?}"
@@ -15,12 +22,12 @@ ssh "$HOST" "mkdir -p '$HARNESS_HOME/app'"
 rsync -a --delete --exclude .git --exclude __pycache__ --exclude .pytest_cache --exclude node_modules --exclude dist ./ "$HOST:$HARNESS_HOME/app/"
 rsync -a "$settings" "$HOST:$HARNESS_HOME/settings.env"
 
-ssh "$HOST" "HARNESS_HOME='$HARNESS_HOME' REVIEWER='$HARNESS_REVIEWER_CONTAINER' sh -s" <<'REMOTE'
+ssh "$HOST" "HARNESS_HOME='$HARNESS_HOME' REVIEWER='$HARNESS_REVIEWER_CONTAINER' DRAIN='${HARNESS_DRAIN_SECONDS:-1800}' FORCE='$force' sh -s" <<'REMOTE'
 set -eu
 cd "$HARNESS_HOME"
 # Made here first, as the harness's user, so Docker never creates them as root.
-mkdir -p config run secrets panel api
-chmod 700 secrets panel api
+mkdir -p config run secrets panel api state
+chmod 700 secrets panel api state
 if [ ! -f manager.env ]; then
   umask 077
   echo "HARNESS_MANAGER_TOKEN=$(head -c 32 /dev/urandom | base64 | tr -d "/+=")" > manager.env
@@ -33,7 +40,17 @@ docker run --rm --network none harness:dev python -m pytest -q -p no:cacheprovid
 docker network inspect harness-review >/dev/null 2>&1 || docker network create --internal harness-review >/dev/null
 docker network inspect harness-review -f "{{range .Containers}}{{.Name}} {{end}}" | grep -q "$REVIEWER" \
   || docker network connect harness-review "$REVIEWER"
-docker compose --env-file ../settings.env -f deploy/compose.yaml up -d --force-recreate
+# Drained first, so nothing's cut off (a manager from before draining existed is replaced as it is).
+if docker ps --format '{{.Names}}' | grep -qx harness-manager && docker exec harness-manager python -c 'import harness.drain' 2>/dev/null; then
+  if ! docker exec harness-manager python -m harness.drain --wait "$DRAIN"; then
+    if [ "$FORCE" != 1 ]; then echo "Not deployed: runs are still going (above). Deploy again later, or with --force." >&2; exit 1; fi
+    echo "Deploying anyway (--force): the runs cut off start again once the manager's back."
+  fi
+fi
+if ! docker compose --env-file ../settings.env -f deploy/compose.yaml up -d --force-recreate; then
+  docker exec harness-manager python -m harness.drain --off 2>/dev/null || true
+  exit 1
+fi
 REMOTE
 
 # The images businesses' tool servers run, built on the host from their own repos, at the commits

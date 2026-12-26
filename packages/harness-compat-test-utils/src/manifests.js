@@ -41,6 +41,7 @@ export const RULES = {
   'tool-ref': "keep.tool_results and latest_only name the agent's own tools, as server.tool.",
   cron: 'A schedule is five cron fields.',
   'trigger-twice': 'An agent gives triggers or schedule, not both.',
+  'catch-up-window': "A schedule's catch_up_window is at most 7 days.",
 };
 
 const ajv = new Ajv2020({ allErrors: true, strict: false });
@@ -72,6 +73,12 @@ export function validCron(expression) {
     if (low < min || low > max || (high !== undefined && (high < min || high > max || high < low))) return false;
     return true;
   }));
+}
+
+/** A catch-up window (90m, 2h, 1d) in seconds. */
+export function windowSeconds(value) {
+  const match = /^([1-9][0-9]*)([mhd])$/.exec(String(value));
+  return match ? Number(match[1]) * { m: 60, h: 3600, d: 86400 }[match[2]] : NaN;
 }
 
 function validZone(name) {
@@ -152,6 +159,7 @@ function checkSet(name, group) {
     if (s.triggers && s.schedule) say(m, 'trigger-twice', 'Give triggers or schedule, not both.');
     for (const schedule of [s.schedule, ...listOf(s.triggers).map((t) => t.schedule)].filter(Boolean)) {
       if (!validCron(schedule.cron)) say(m, 'cron', `${schedule.cron} isn't five cron fields.`);
+      if (schedule.catch_up_window && windowSeconds(schedule.catch_up_window) > 7 * 86400) say(m, 'catch-up-window', `catch_up_window ${schedule.catch_up_window} is over 7 days.`);
     }
   }
   return problems;

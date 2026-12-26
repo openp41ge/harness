@@ -91,10 +91,26 @@ aren't running, waits for each one's healthcheck (an HTTP GET on its port, answe
 server's config gives one), then starts the agent's own container, which goes once it has answered.
 Tool servers stay up for the next run, until their config changes or they leave the config.
 
+### Deploys and restarts
+
+A deploy drains the manager first (`harness/drain.py`; the user's choice, 2026-12-26): it starts
+nothing new, holds schedules that come due, and waits for its live runs to finish, for up to
+`HARNESS_DRAIN_SECONDS` (30 minutes). If they don't, the deploy stops and the harness carries on,
+unless it's given `--force`.
+
+When the manager starts, it first catches up, from its own running state (`$HARNESS_HOME/state`):
+runs held while it drained start; runs a restart cut off anyway (a forced deploy, a crash) are told
+to their records as ended, `interrupted`, and start again from their trigger; and a schedule missed
+while it was down is made up once, if it came due within its `catch_up_window` (such as `2h`; without
+one, a missed run waits for its next time). That state is only the harness's own: what's live, when
+schedules fired, what's held. Never anything a run read or said.
+
 ### Records are the business's
 
-The harness keeps no state about businesses' agents: its only state is its config (the user's
-rule, 2026-12-24). Every agent names a record tool of its own set's (`record_to: server.tool`,
+The harness keeps no businesses' or people's data: no agent's state, no model's response, no tool
+call (the user's rule, 2026-12-24, made clear on 2026-12-26: it works for several businesses and
+personal tasks, which mustn't reach each other). Its own temporary state it may keep: its config,
+and what's running (below). Every agent names a record tool of its own set's (`record_to: server.tool`,
 whose kind is `record`), and the manager itself hands it each event of every run (`run`, `set`,
 `agent`, `seq` and the `event`, as the agent's `keep` leaves it) before the run goes on. The model
 is never offered it. A run's events go over one connection, and an event that fails is tried
@@ -178,6 +194,7 @@ $HARNESS_HOME/config    sets/: a git repo of its own, written only through the c
 $HARNESS_HOME/run       one folder per live run, holding its socket
 $HARNESS_HOME/secrets   <set>/<credential>, sent through the config API, mounted read-only into that set's tool servers only
 $HARNESS_HOME/api       the config API's admin token, and the hashes of sets' tokens
+$HARNESS_HOME/state     the manager's own running state: live runs, when schedules fired, what's held
 $HARNESS_HOME/panel     the password's hash and the panel's certificate
 $HARNESS_HOME/manager.env   the manager's token
 $HARNESS_HOME/settings.env  the deployment's settings, copied by deploy/deploy.sh

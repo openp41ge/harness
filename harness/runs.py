@@ -120,6 +120,7 @@ class RunEngine:
         hold_seconds: int = 3600,
         connect_seconds: int = 60,
         max_run_seconds: int = 7200,
+        state: Any = None,
     ):
         self.load_config = load_config
         self.memory = memory
@@ -137,12 +138,20 @@ class RunEngine:
         self.live: dict[str, LiveRun] = {}
         self.holds: dict[str, tuple[dict[str, Any], asyncio.Future]] = {}
         self.tasks: set[asyncio.Task] = set()
+        # Its own running state, kept on the host (harness/state.py), and whether it's draining for a
+        # deploy: finishing what's live and starting nothing new (the user's choice, 2026-12-26).
+        from .state import State
+
+        self.state = state if state is not None else State()
+        self.draining = False
 
     # MARK: Starting
 
     async def start(self, set_name: str, agent_id: str, message: str, trigger: str) -> dict[str, Any]:
         if not message.strip():
             raise RunError("Give the agent a message.")
+        if self.draining:
+            raise RunError("The harness is draining for a deploy: it starts nothing new until it's back.")
         config = self.load_config()
         agent = config.agent(set_name, agent_id)
         if agent.one_at_a_time:
@@ -154,6 +163,7 @@ class RunEngine:
         live = LiveRun(meta, agent, config.sets[set_name], config.policies_for(agent), self.model, self.model_name)
         live.inbox.put_nowait(message)
         self.live[meta["id"]] = live
+        self.state.run_started(meta["id"], set_name, agent_id, trigger)
         task = asyncio.create_task(self._lifecycle(live))
         self.tasks.add(task)
         task.add_done_callback(self.tasks.discard)
@@ -189,6 +199,7 @@ class RunEngine:
             if is_error:
                 raise RecordError(text[:300])
             live.recorded += 1
+            self.state.run_recorded(live.meta["id"], live.recorded)
         except Exception as error:
             log.error("Run %s: its record couldn't be handed to %s (%s)", live.meta["id"], live.agent.record_to, error)
             live.record_failed = True
@@ -290,6 +301,7 @@ class RunEngine:
                 pass
             if live.recorder is not None:
                 await live.recorder.close()
+            self.state.run_ended(run_id)
             self.memory.ended(run_id)
 
     async def _watch_connect(self, live: LiveRun) -> None:
@@ -503,6 +515,80 @@ class RunEngine:
         if left:
             log.warning("Removed agents' containers left from before the restart (runs %s)", ", ".join(left))
 
+    # MARK: Catching up, on start
+
+    async def recover(self) -> None:
+        """What the manager does first when it starts (the user's choice, 2026-12-26): runs a restart
+        cut off are told to their records as interrupted and started again from their trigger; runs
+        held while it drained are started; a schedule missed while it was down is made up, once, if it
+        came due within its catch_up_window. One agent starts once, whichever of these it's in."""
+        try:
+            config = self.load_config()
+        except Exception:
+            log.exception("Couldn't read the config to catch up")
+            return
+        started: set[tuple[str, str]] = set()
+
+        async def again(set_name: str, agent_id: str, trigger: str) -> None:
+            if (set_name, agent_id) in started:
+                return
+            try:
+                agent = config.agent(set_name, agent_id)
+            except Exception:
+                log.warning("Not catching up %s/%s: it's no longer in the config.", set_name, agent_id)
+                return
+            if not agent.schedule:
+                log.warning("Not starting %s/%s again: it has no trigger to start from.", set_name, agent_id)
+                return
+            started.add((set_name, agent_id))
+            try:
+                await self.start(set_name, agent_id, agent.schedule.message, trigger)
+                log.info("Started %s/%s (%s).", set_name, agent_id, trigger)
+            except Exception as error:
+                log.warning("Couldn't start %s/%s (%s): %s", set_name, agent_id, trigger, error)
+
+        for run_id, cut in self.state.take_cut_off().items():
+            try:
+                await self._interrupted(config, run_id, cut)
+            except Exception as error:
+                log.warning("Run %s was cut off, and its record couldn't be told: %s", run_id, error)
+            await again(cut["set"], cut["agent"], f"restart of {run_id}")
+        for held in self.state.take_held():
+            await again(held["set"], held["agent"], "held during a deploy")
+        from croniter import croniter
+
+        current = datetime.now(timezone.utc)
+        for set_ in config.sets.values():
+            zone = ZoneInfo(set_.timezone)
+            for agent in set_.agents.values():
+                if not agent.schedule or not agent.schedule.catch_up_window:
+                    continue
+                last = self.state.last_fired(set_.name, agent.id)
+                if last is None:
+                    continue  # (never fired here: nothing missed)
+                due = croniter(agent.schedule.cron, current.astimezone(zone)).get_prev(datetime)
+                if due > last and (current - due).total_seconds() <= agent.schedule.catch_up_window:
+                    self.state.fired(set_.name, agent.id, current)
+                    await again(set_.name, agent.id, f"catch-up of {due.isoformat(timespec='minutes')}")
+
+    async def _interrupted(self, config: Config, run_id: str, cut: dict[str, Any]) -> None:
+        """Tells a cut-off run's record it ended, interrupted, as the event after its last."""
+        agent = config.agent(cut["set"], cut["agent"])
+        server_name, _, tool = agent.record_to.partition(".")
+        server = config.sets[cut["set"]].tool_servers[server_name]
+        host = await asyncio.to_thread(self.launcher.ensure_tool_server, server)
+        check = server.healthcheck
+        if check is None or not await self.tools.healthy(host, TOOL_PORT, check.path, check.timeout_seconds):
+            raise RunError(f"its tool server {server_name} wasn't healthy")
+        recorder = self.tools.recorder(host, TOOL_PORT, tool)
+        try:
+            event = {"type": "ended", "status": "interrupted", "at": now(), "run": {"trigger": cut["trigger"], "error": "The harness restarted while it ran."}}
+            text, is_error = await recorder.send({"run": run_id, "set": cut["set"], "agent": cut["agent"], "seq": cut["seq"], "event": event})
+            if is_error:
+                raise RunError(text[:300])
+        finally:
+            await recorder.close()
+
     # MARK: Schedules
 
     async def scheduler(self, interval: float = 20) -> None:
@@ -525,6 +611,12 @@ class RunEngine:
                         continue
                     due = croniter(agent.schedule.cron, last.astimezone(zone)).get_next(datetime)
                     if due <= current.astimezone(zone):
+                        self.state.fired(set_.name, agent.id, current)
+                        if self.draining:
+                            # Held, and started once the manager's back from its deploy.
+                            self.state.hold(set_.name, agent.id, due)
+                            log.info("Held %s/%s's scheduled run while draining.", set_.name, agent.id)
+                            continue
                         try:
                             await self.start(set_.name, agent.id, agent.schedule.message, "schedule")
                         except RunError as error:

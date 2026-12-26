@@ -47,7 +47,10 @@ spec:
   tools: [logs]
   record_to: logs.record
   triggers:
-    - schedule: {cron: "0 4 * * *", message: "Check last night's logs."}
+    - schedule:
+        cron: "0 4 * * *"
+        message: "Check last night's logs."
+        catch_up_window: 2h          # made up once if the harness was down when it came due (optional)
 ```
 
 `harness-compat manifests` checks:
@@ -56,7 +59,7 @@ spec:
 - **what a schema can't say**: an agent names only its own set's tool servers and policies the
   harness has; `record_to` names a tool of kind `record`; tool servers use only their set's
   credentials; an image with a pull secret is named by its digest; a schedule is five cron fields;
-  one trigger an agent; each set comes with its Set.
+  one trigger an agent; a catch-up window is at most 7 days; each set comes with its Set.
 
 Each problem names its rule (`RULES` in `src/manifests.js`). The harness runs the same cases
 (`cases/manifests.yaml`) against its own checks, so the two agree.
