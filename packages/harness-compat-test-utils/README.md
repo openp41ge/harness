@@ -55,7 +55,10 @@ spec:
 
 `harness-compat manifests` checks:
 
-- **their shape**, against the JSON Schemas in `schemas/v1` (also usable by editors: `# yaml-language-server: $schema=...`);
+- **their shape**, against the JSON Schemas in `schemas/v1`, also served at
+  `https://openp41ge.dev/harness/schemas/v1/` for editors and other languages: a manifest's first
+  line `# yaml-language-server: $schema=https://openp41ge.dev/harness/schemas/v1/manifest.schema.json`
+  gets it checked and completed as it's typed;
 - **what a schema can't say**: an agent names only its own set's tool servers and policies the
   harness has; `record_to` names a tool of kind `record`; tool servers use only their set's
   credentials; an image with a pull secret is named by its digest; a schedule is five cron fields;

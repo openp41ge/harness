@@ -32,6 +32,13 @@ jobs:
           node-version: 22
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm test
+      # The website serves copies of the schemas at the addresses their $ids name (openp41ge/apps,
+      # apps/openp41ge/site/harness/schemas): this fails until they're the same as these.
+      - name: The website's schemas are these
+        run: |
+          for f in schemas/v1/*.json; do
+            curl -fsS "https://openp41ge.dev/harness/$f" | cmp - "$f" || { echo "openp41ge.dev/harness/$f differs: copy it into openp41ge/apps' site."; exit 1; }
+          done
 
   # The harness's own checks, against the same shared cases: the two must agree. (The lockfile is
   # resolved for arm64, as the harness's hosts are.)

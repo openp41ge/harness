@@ -13,7 +13,8 @@ maintainer approves it on npm with two-factor (the user's choice, 2026-12-26: st
 - The harness's checks were made as strict as the schemas where they were looser: a set's
   description is text and its timezone a real one, a cron is five fields, `max_steps` isn't
   true or false.
-- Step 4 (the website serving the schemas) is still to do.
+- Step 4 done 26 December: openp41ge.dev serves the schemas (openp41ge/apps `337f84a`, in
+  `apps/openp41ge/site/harness/schemas`), and the package's workflow fails if they differ from its own.
 
 ## What it's for
 
