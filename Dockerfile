@@ -20,6 +20,9 @@ COPY --from=ui /ui/dist ./harness/panel/static
 COPY policies ./policies
 COPY tests ./tests
 COPY examples ./examples
+# The compatibility package's schemas and shared cases, which the tests check the harness agrees with.
+COPY packages/harness-compat-test-utils/schemas ./packages/harness-compat-test-utils/schemas
+COPY packages/harness-compat-test-utils/cases ./packages/harness-compat-test-utils/cases
 COPY pyproject.toml ./
 ENV PYTHONPATH=/app PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HARNESS_POLICIES=/app/policies
 USER 65534:65534

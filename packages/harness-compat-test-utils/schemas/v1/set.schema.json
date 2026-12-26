@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openp41ge.dev/harness/schemas/v1/set.schema.json",
+  "title": "Set spec",
+  "description": "A credential set: the boundary for its tool servers, agents and credentials.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "description": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "timezone": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "An IANA time zone; the set's schedules run in it. Europe/London if not given."
+    },
+    "details": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "What the policy reviewer is told about this business."
+    },
+    "credentials": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9-]{0,39}$"
+      },
+      "description": "The credentials this set holds, sent through the config API's secrets."
+    }
+  }
+}

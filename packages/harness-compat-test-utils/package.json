@@ -1,0 +1,24 @@
+{
+  "name": "@openp41ge/harness-compat-test-utils",
+  "version": "1.0.0",
+  "description": "Checks a project's manifests and tool servers against what an openp41ge harness accepts, before they reach one.",
+  "license": "MIT",
+  "type": "module",
+  "repository": { "type": "git", "url": "git+https://github.com/openp41ge/harness.git", "directory": "packages/harness-compat-test-utils" },
+  "homepage": "https://github.com/openp41ge/harness/tree/master/packages/harness-compat-test-utils#readme",
+  "keywords": ["openp41ge", "harness", "agents", "mcp", "manifests", "json-schema"],
+  "engines": { "node": ">=20" },
+  "exports": {
+    ".": "./src/index.js",
+    "./schemas/v1/*": "./schemas/v1/*",
+    "./cases/*": "./cases/*"
+  },
+  "bin": { "harness-compat": "bin/harness-compat.js" },
+  "files": ["bin", "src", "schemas", "cases", "README.md", "LICENSE"],
+  "scripts": { "test": "node --test test/*.test.js" },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "ajv": "8.20.0",
+    "yaml": "2.9.1"
+  }
+}

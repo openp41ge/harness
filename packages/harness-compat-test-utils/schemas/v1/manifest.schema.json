@@ -1,0 +1,120 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openp41ge.dev/harness/schemas/v1/manifest.schema.json",
+  "title": "Manifest",
+  "description": "One manifest of a set, applied through the harness's config API.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "apiVersion",
+    "kind",
+    "metadata"
+  ],
+  "properties": {
+    "apiVersion": {
+      "const": "harness.openp41ge.dev/v1"
+    },
+    "kind": {
+      "enum": [
+        "Set",
+        "ToolServer",
+        "Agent"
+      ]
+    },
+    "metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,39}$"
+        },
+        "set": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,39}$"
+        }
+      }
+    },
+    "spec": {
+      "type": [
+        "object",
+        "null"
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "Set"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "metadata": {
+            "not": {
+              "required": [
+                "set"
+              ]
+            }
+          },
+          "spec": {
+            "$ref": "set.schema.json"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "metadata": {
+            "required": [
+              "set"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "ToolServer"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "spec"
+        ],
+        "properties": {
+          "spec": {
+            "$ref": "toolserver.schema.json"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "Agent"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "spec"
+        ],
+        "properties": {
+          "spec": {
+            "$ref": "agent.schema.json"
+          }
+        }
+      }
+    }
+  ]
+}

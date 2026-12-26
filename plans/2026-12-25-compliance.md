@@ -1,6 +1,18 @@
 # Checking a project's config and tool servers before they reach a harness
 
-Written 25 December 2026. Not built yet.
+Written 25 December 2026. Built on 26 December (`packages/harness-compat-test-utils`), steps 1
+to 3 and 5; not published yet. As built:
+
+- The tool server check starts the image sealed, its port published on the computer only, with its
+  hostname `localhost` so a server that only answers requests to its own name answers the check's;
+  `--url` checks one already running.
+- Wrong arguments are tried only on tools that require some (called with none), so nothing is run
+  with made-up values.
+- A record tool can only be seen to take a repeat, not to keep it once: that's its store's.
+- The harness's checks were made as strict as the schemas where they were looser: a set's
+  description is text and its timezone a real one, a cron is five fields, `max_steps` isn't
+  true or false.
+- Step 4 (the website serving the schemas) is still to do.
 
 ## What it's for
 

@@ -1,0 +1,155 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openp41ge.dev/harness/schemas/v1/agent.schema.json",
+  "title": "Agent spec",
+  "description": "An agent: run in a sealed container when its trigger fires, on the model the harness runs.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "instructions",
+    "record_to"
+  ],
+  "properties": {
+    "name": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 80
+    },
+    "instructions": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "tools": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string"
+      }
+    },
+    "policies": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string"
+      }
+    },
+    "record_to": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,39}\\.[a-z][a-z0-9_]{0,39}$",
+      "description": "server.tool: the record tool each event of its runs is handed to."
+    },
+    "one_at_a_time": {
+      "type": "boolean"
+    },
+    "keep": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "reasoning": {
+          "type": "boolean"
+        },
+        "content": {
+          "type": "boolean"
+        },
+        "reply": {
+          "type": "boolean"
+        },
+        "arguments": {
+          "type": "boolean"
+        },
+        "tool_results": {
+          "type": [
+            "boolean",
+            "array"
+          ],
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "latest_only": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string"
+      }
+    },
+    "max_steps": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 200
+    },
+    "triggers": {
+      "type": "array",
+      "maxItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "schedule"
+        ],
+        "properties": {
+          "schedule": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "cron",
+              "message"
+            ],
+            "properties": {
+              "cron": {
+                "type": "string",
+                "description": "Five fields: minute hour day-of-month month day-of-week, in the set's time zone."
+              },
+              "message": {
+                "type": "string",
+                "pattern": "\\S",
+                "description": "The run's only message: its task."
+              }
+            }
+          }
+        }
+      },
+      "description": "One trigger an agent. Only schedule exists yet."
+    },
+    "schedule": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "cron",
+            "message"
+          ],
+          "properties": {
+            "cron": {
+              "type": "string",
+              "description": "Five fields: minute hour day-of-month month day-of-week, in the set's time zone."
+            },
+            "message": {
+              "type": "string",
+              "pattern": "\\S",
+              "description": "The run's only message: its task."
+            }
+          }
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The older form of a schedule trigger: give triggers or this, not both."
+    }
+  }
+}

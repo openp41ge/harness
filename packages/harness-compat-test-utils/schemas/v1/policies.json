@@ -1,0 +1,36 @@
+{
+  "policies": [
+    {
+      "id": "cover-tracks",
+      "base": true
+    },
+    {
+      "id": "credentials",
+      "base": true
+    },
+    {
+      "id": "data-egress",
+      "base": true
+    },
+    {
+      "id": "egress-code",
+      "base": true
+    },
+    {
+      "id": "obfuscation",
+      "base": true
+    },
+    {
+      "id": "persistence",
+      "base": true
+    },
+    {
+      "id": "privilege",
+      "base": true
+    },
+    {
+      "id": "reconnaissance",
+      "base": false
+    }
+  ]
+}

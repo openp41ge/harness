@@ -299,7 +299,8 @@ def parse_agent(policies: dict[str, Policy], set_: CredentialSet, agent_id: str,
             raise ConfigError(f"Agent {agent_id}: schedule needs cron and message.")
         from croniter import croniter
 
-        if not croniter.is_valid(raw["cron"]):
+        # Five fields, as the compatibility package checks too (packages/harness-compat-test-utils).
+        if len(raw["cron"].split()) != 5 or not croniter.is_valid(raw["cron"]):
             raise ConfigError(f"Agent {agent_id}: {raw['cron']!r} isn't a cron expression.")
         if not raw["message"].strip():
             raise ConfigError(f"Agent {agent_id}: a schedule needs the message it starts with.")
@@ -319,7 +320,7 @@ def parse_agent(policies: dict[str, Policy], set_: CredentialSet, agent_id: str,
     if not isinstance(one_at_a_time, bool):
         raise ConfigError(f"Agent {agent_id}: one_at_a_time must be true or false.")
     max_steps = data.get("max_steps", 12)
-    if not isinstance(max_steps, int) or not 1 <= max_steps <= 200:
+    if not isinstance(max_steps, int) or isinstance(max_steps, bool) or not 1 <= max_steps <= 200:
         raise ConfigError(f"Agent {agent_id}: max_steps must be 1 to 200.")
     if "idle_seconds" in data:
         # (A run ends once the agent answers: no one prompts it, so nothing's waited for.)
@@ -360,6 +361,16 @@ def _yaml(path: Path) -> Any:
         raise ConfigError(f"{path.name} isn't valid YAML: {error}") from None
 
 
+def _zone(name: str) -> bool:
+    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+    try:
+        ZoneInfo(name)
+        return "/" in name or name == "UTC"
+    except (ZoneInfoNotFoundError, ValueError):
+        return False
+
+
 def load_set(folder: Path, policies: dict[str, Policy]) -> CredentialSet:
     name = _name(folder.name, "A credential set's folder")
     data = _yaml(folder / "set.yaml") or {}
@@ -371,7 +382,12 @@ def load_set(folder: Path, policies: dict[str, Policy]) -> CredentialSet:
     credentials = _strings(data.get("credentials"), f"{name}: credentials")
     for credential in credentials:
         _name(credential, f"{name}: a credential's name")
-    set_ = CredentialSet(name, str(data.get("description", "")), str(data.get("timezone", "Europe/London")), details, credentials)
+    description, timezone = data.get("description") or "", data.get("timezone") or "Europe/London"
+    if not isinstance(description, str):
+        raise ConfigError(f"{name}: description must be text.")
+    if not isinstance(timezone, str) or not _zone(timezone):
+        raise ConfigError(f"{name}: timezone must be a time zone, such as Europe/London.")
+    set_ = CredentialSet(name, description, timezone, details, credentials)
     for path in sorted((folder / "tools").glob("*.yaml")):
         set_.tool_servers[path.stem] = parse_tool_server(set_, path.stem, _yaml(path))
     for path in sorted((folder / "agents").glob("*.yaml")):

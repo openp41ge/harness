@@ -1,0 +1,113 @@
+# @openp41ge/harness-compat-test-utils
+
+Checks a project's manifests and tool servers against what an
+[openp41ge harness](https://github.com/openp41ge/harness) accepts, before they reach one: in the
+project's own CI, or on a laptop. A harness checks every apply again whatever was checked before,
+so this is for finding out sooner, not instead.
+
+```sh
+npx @openp41ge/harness-compat-test-utils manifests harness/          # every YAML file in a folder
+npx @openp41ge/harness-compat-test-utils tool-server harness/shop.yaml --name logs \
+    --image registry.example.com/shop/logs-tool:candidate --examples harness/logs.examples.yaml
+```
+
+The command is `harness-compat` once it's installed (`npm i -D @openp41ge/harness-compat-test-utils`).
+It exits 0 when everything passes and 1 when anything fails; `--json` gives the result as JSON.
+
+## Manifests
+
+A project applies each of its sets to a harness's config API as manifests, several to a file
+between `---` lines:
+
+```yaml
+apiVersion: harness.openp41ge.dev/v1
+kind: Set
+metadata: {name: example-shop}
+spec:
+  description: An example shop.
+  timezone: Europe/London            # an IANA time zone: the set's schedules run in it
+  details: {network: ...}            # what the policy reviewer is told about the business
+  credentials: [registry, logs-reader]
+---
+apiVersion: harness.openp41ge.dev/v1
+kind: ToolServer
+metadata: {name: logs, set: example-shop}
+spec:
+  image: registry.example.com/shop/logs-tool@sha256:...   # by digest, as the project's CI published it
+  pull_secret: registry              # the set's credential it's pulled with
+  tools: {read_entries: read, record: record}
+  credentials: [logs-reader]         # mounted read-only at /run/secrets/<name>
+  healthcheck: {path: /health}       # timeout_seconds if not 60
+---
+apiVersion: harness.openp41ge.dev/v1
+kind: Agent
+metadata: {name: nightly-check, set: example-shop}
+spec:
+  instructions: ...
+  tools: [logs]
+  record_to: logs.record
+  triggers:
+    - schedule: {cron: "0 4 * * *", message: "Check last night's logs."}
+```
+
+`harness-compat manifests` checks:
+
+- **their shape**, against the JSON Schemas in `schemas/v1` (also usable by editors: `# yaml-language-server: $schema=...`);
+- **what a schema can't say**: an agent names only its own set's tool servers and policies the
+  harness has; `record_to` names a tool of kind `record`; tool servers use only their set's
+  credentials; an image with a pull secret is named by its digest; a schedule is five cron fields;
+  one trigger an agent; each set comes with its Set.
+
+Each problem names its rule (`RULES` in `src/manifests.js`). The harness runs the same cases
+(`cases/manifests.yaml`) against its own checks, so the two agree.
+
+## Tool servers
+
+A tool server is an image serving MCP over streamable HTTP on port 8000 (at `/mcp`), and its
+healthcheck on the same port. `harness-compat tool-server` starts the image as a harness does:
+read-only, no privileges, as user 65534, with its manifest's `env` and `HARNESS_SET`,
+`HARNESS_MODEL` and `HARNESS_TOOL_PORT`, its credentials at `/run/secrets/<name>`
+(`--secret <name>=<file>` for each, or an empty file in its place), and its port published on this
+computer only. Docker is needed; `--url <url>` checks one already running instead.
+
+It checks:
+
+- **its healthcheck** answers 2xx within its timeout;
+- **its tools**: exactly those its manifest declares, each with a description and an input schema
+  that's valid JSON Schema;
+- **wrong arguments are refused**: a tool called without its required arguments refuses;
+- **its record tool** takes the manager's event (`{run, set, agent, seq, event}`), the same event
+  again (the manager sends a repeat when it isn't sure the first arrived; your store should keep it
+  once), and the next, each within 30 seconds;
+- **your examples**, if you give them: calls with what their results should hold.
+
+```yaml
+# logs.examples.yaml
+examples:
+  - tool: read_entries
+    arguments: {since: "1h"}
+    expect: {error: false, contains: ["entries"]}     # also: matches: <regular expression>
+  - tool: read_entries
+    arguments: {since: "forever"}
+    expect: {error: true}
+```
+
+A result over 20,000 characters is warned about: the harness passes the model that much.
+
+What it can't prove: that a `read` tool changes nothing, or that a tool only returns data and never
+acts as an agent. Those are behaviour; a harness's policy reviewer and each tool's kind cover them
+as it runs.
+
+## From code
+
+```js
+import { checkTexts, checkToolServer, schemas, RULES } from '@openp41ge/harness-compat-test-utils';
+
+const { problems } = checkTexts([yamlText]);
+const { ok, checks } = await checkToolServer(spec, { image, examples });
+```
+
+## Versions
+
+The package's major version follows the manifests' `apiVersion`: 1.x checks
+`harness.openp41ge.dev/v1`.

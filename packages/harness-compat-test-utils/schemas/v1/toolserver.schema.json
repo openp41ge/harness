@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openp41ge.dev/harness/schemas/v1/toolserver.schema.json",
+  "title": "ToolServer spec",
+  "description": "A tool server: an image serving MCP over streamable HTTP on port 8000, at /mcp.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "image",
+    "tools",
+    "healthcheck"
+  ],
+  "properties": {
+    "image": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_./:@-]+$",
+      "description": "On the harness's host, or name@sha256:<digest> to be pulled (required with pull_secret)."
+    },
+    "pull_secret": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The set's credential holding the registry login: JSON, {\"username\": ..., \"password\": ...}."
+    },
+    "command": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string"
+      }
+    },
+    "tools": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_]{0,39}$"
+      },
+      "additionalProperties": {
+        "enum": [
+          "read",
+          "write",
+          "network",
+          "exec",
+          "record"
+        ]
+      },
+      "description": "Each tool's name and kind. Only these are offered; a record tool is never offered to the model."
+    },
+    "credentials": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string"
+      },
+      "description": "The set's credentials mounted read-only at /run/secrets/<name>."
+    },
+    "env": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "propertyNames": {
+        "pattern": "^[A-Z][A-Z0-9_]*$"
+      },
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "egress": {
+      "type": "boolean",
+      "description": "Whether it may reach the internet, on a network of its own."
+    },
+    "healthcheck": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "pattern": "^/[A-Za-z0-9._~/-]*$"
+        },
+        "timeout_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 600
+        }
+      },
+      "description": "An HTTP GET on port 8000 answered 2xx once it's ready; waited for before an agent starts its work."
+    }
+  }
+}

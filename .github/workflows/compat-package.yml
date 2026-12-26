@@ -1,0 +1,66 @@
+# @openp41ge/harness-compat-test-utils: tested on every change to it or to the harness's checks,
+# and published to npm from a tag (harness-compat-test-utils-v<version>), with npm's trusted
+# publishing: this workflow proves who it is to npm, so no npm token is kept anywhere (the user's
+# rule, 2026-12-25: nothing placed by hand), and each version says which commit it was built from.
+# This repo is public, so its runs cost nothing (the user's point, 2026-12-25).
+name: Compatibility package
+
+on:
+  push:
+    branches: [master]
+    tags: ["harness-compat-test-utils-v*"]
+    paths: ["packages/harness-compat-test-utils/**", "harness/**", "policies/**", "tests/**", "requirements.lock", ".github/workflows/compat-package.yml"]
+  pull_request:
+    paths: ["packages/harness-compat-test-utils/**", "harness/**", "policies/**", "tests/**", "requirements.lock", ".github/workflows/compat-package.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: packages/harness-compat-test-utils
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm test
+
+  # The harness's own checks, against the same shared cases: the two must agree. (The lockfile is
+  # resolved for arm64, as the harness's hosts are.)
+  harness:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: pip install --no-cache-dir -r requirements.lock
+      - run: python -m pytest -q -p no:cacheprovider tests/test_compat_cases.py tests/test_config.py tests/test_api.py
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/harness-compat-test-utils-v')
+    needs: [package, harness]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write   # trusted publishing and provenance
+    defaults:
+      run:
+        working-directory: packages/harness-compat-test-utils
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      # (Trusted publishing needs npm 11.5.1 or later.)
+      - run: npm install -g npm@11
+      - name: The tag names the package's version
+        run: test "harness-compat-test-utils-v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm publish --provenance --access public
