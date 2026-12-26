@@ -363,7 +363,10 @@ class RunEngine:
             message = await asyncio.wait_for(live.inbox.get(), timeout=5)
         except asyncio.TimeoutError:
             return {"stop": True}
-        live.task, live.steps, live.stopped_at_limit, live.last_content = message, 0, False, ""
+        # What the reviewer and an approval are told the agent is doing: its job, in its instructions
+        # (its single prompt), then what started this run.
+        task = f"{live.agent.instructions.strip()}\n\n{message}"
+        live.task, live.steps, live.stopped_at_limit, live.last_content = task, 0, False, ""
         live.messages.append({"role": "user", "content": message})
         await self._event(live, {"type": "user", "content": message})
         self._save(live, status="running")

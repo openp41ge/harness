@@ -35,7 +35,11 @@ class FakeReviewer:
 
     adapter = None
 
+    def __init__(self):
+        self.actions = []
+
     async def review(self, action, policies, details):
+        self.actions.append(action)
         return [Verdict("data-egress", 1, "high", "bad" in action.description, "test")]
 
 
@@ -479,3 +483,12 @@ def test_a_runs_opening_line_says_what_started_it_and_when_in_its_sets_time_zone
     assert opening("schedule", "Europe/Paris", at).endswith("at 19:00 on 26 December 2026 (Europe/Paris).")
     assert "missed while the harness was down" in opening("catch-up of 2026-12-26T12:00+00:00", "UTC", at)
     assert "run r-1 went on" in opening("restart of r-1", "UTC", at)
+
+
+async def test_the_reviewer_is_told_the_agents_job_from_its_instructions(setup):
+    adapter = FakeAdapter([{"calls": [call("demo__save_note", '{"title": "t", "text": "x"}')]}, {"content": "Done."}])
+    engine, _ = engine_for(setup, adapter)
+    meta = await engine.begin("demo", "assistant", "schedule")
+    await finished(engine, meta)
+    task = engine.reviewer.actions[0].task
+    assert task.startswith("You help the administrator try out the harness.") and "This run was started by its schedule" in task
