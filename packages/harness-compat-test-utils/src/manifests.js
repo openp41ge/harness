@@ -42,6 +42,7 @@ export const RULES = {
   cron: 'A schedule is five cron fields.',
   'trigger-twice': 'An agent gives triggers or schedule, not both.',
   'catch-up-window': "A schedule's catch_up_window is at most 7 days.",
+  'egress-port': "An egress host's port is 1 to 65535.",
 };
 
 const ajv = new Ajv2020({ allErrors: true, strict: false });
@@ -143,6 +144,10 @@ function checkSet(name, group) {
     for (const c of listOf(s.credentials)) if (!credentials.includes(c)) say(m, 'credential-not-held', `It names credential ${c}, which ${name} doesn't hold.`);
     if (s.pull_secret && !credentials.includes(s.pull_secret)) say(m, 'pull-secret-not-held', `pull_secret names ${s.pull_secret}, which ${name} doesn't hold.`);
     if ((s.pull_secret || s.image.includes('@')) && !DIGEST.test(s.image)) say(m, 'image-digest', 'An image pulled from a registry is named by its digest, as name@sha256:<64 hex digits>.');
+    for (const host of Array.isArray(s.egress) ? s.egress : []) {
+      const port = String(host).includes(':') ? Number(String(host).split(':').pop()) : 443;
+      if (!(port > 0 && port < 65536)) say(m, 'egress-port', `${host}: a port is 1 to 65535.`);
+    }
   }
   const ids = new Set(policies.map((p) => p.id));
   for (const m of group.filter((x) => x.kind === 'Agent')) {

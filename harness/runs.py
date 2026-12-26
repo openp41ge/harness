@@ -74,6 +74,9 @@ class LiveRun:
     recorder: Any = None  # the way to its record tool (tools.Recorder), one connection a run
     recorded: int = 0
     record_failed: bool = False
+    thoughts: list[str] = field(default_factory=list)  # the model's thinking, a step each, for the reviewer
+    egress_addresses: dict[str, str] = field(default_factory=dict)  # a tool server with egress -> its address
+    connections: list[dict[str, Any]] = field(default_factory=list)  # what its tool servers reached, this run
 
 
 def kept(event: dict[str, Any], field_name: str, keep: bool) -> dict[str, Any]:
@@ -83,6 +86,44 @@ def kept(event: dict[str, Any], field_name: str, keep: bool) -> dict[str, Any]:
     value = event[field_name]
     size = len(value) if isinstance(value, str) else len(json.dumps(value, ensure_ascii=False))
     return {**event, field_name: None, "not_kept": [*event.get("not_kept", []), {"field": field_name, "characters": size}]}
+
+
+THINKING_LIMIT = 6000  # characters of an agent's thinking a review is told, the most recent
+
+
+def thinking_for_review(thoughts: list[str], limit: int = THINKING_LIMIT) -> str:
+    """The run's thinking, a step each, most recent last, cut from the oldest end to the limit."""
+    steps = [f"Step {number}:\n{text.strip()}" for number, text in enumerate(thoughts, 1) if text and text.strip()]
+    said = "\n\n".join(steps)
+    if len(said) <= limit:
+        return said
+    return "[earlier thinking cut]\n" + said[-limit:]
+
+
+def connections_during(before: list[dict[str, Any]], after: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The connections a tool server made, or moved data on, between two of the relay's snapshots."""
+    prior = {c["id"]: c for c in before}
+    during = []
+    for connection in after:
+        earlier = prior.get(connection["id"])
+        up = connection["up"] - (earlier["up"] if earlier else 0)
+        down = connection["down"] - (earlier["down"] if earlier else 0)
+        if earlier is None or up or down:
+            during.append({"host": connection["host"], "port": connection["port"], "allowed": connection["allowed"],
+                           "reason": connection["reason"], "up": up, "down": down, "new": earlier is None})
+    return during
+
+
+def describe_connections(connections: list[dict[str, Any]]) -> str:
+    def size(count: int) -> str:
+        return f"{count} bytes" if count < 1024 else f"{count / 1024:.1f} KB" if count < 1024 * 1024 else f"{count / 1024 / 1024:.1f} MB"
+    lines = []
+    for c in connections:
+        if c["allowed"]:
+            lines.append(f"- {c['host']}:{c['port']}, {'opened' if c.get('new', True) else 'kept open'}: sent {size(c['up'])}, received {size(c['down'])}")
+        else:
+            lines.append(f"- {c['host']}:{c['port']}, refused: {c['reason']}")
+    return "\n".join(lines)
 
 
 def kept_arguments(arguments: dict[str, Any], keep: bool) -> dict[str, Any]:
@@ -123,6 +164,7 @@ class RunEngine:
         connect_seconds: int = 60,
         max_run_seconds: int = 7200,
         state: Any = None,
+        egress: Any = None,
     ):
         self.load_config = load_config
         self.memory = memory
@@ -132,6 +174,11 @@ class RunEngine:
         self.reviewer = reviewer
         self.launcher = launcher
         self.tools = tools
+        # The egress relay's control (egress.Link), for tool servers with hosts to reach: one call at
+        # a time each, so every connection belongs to one call (the user's choice, 2026-12-26).
+        self.egress = egress
+        self.egress_locks: dict[tuple[str, str], asyncio.Lock] = {}
+        self.egress_seen: dict[tuple[str, str], set[int]] = {}
         self.run_dir = run_dir
         self.slots = asyncio.Semaphore(max_concurrent)
         self.hold_seconds = hold_seconds
@@ -232,6 +279,11 @@ class RunEngine:
             check = server.healthcheck
             if check is None or not await self.tools.healthy(host, TOOL_PORT, check.path, check.timeout_seconds):
                 raise RunError(f"Tool server {server_name} wasn't healthy within {check.timeout_seconds if check else 0} seconds (GET {check.path if check else '?'}).")
+            if server.egress and self.egress is not None:
+                address = await asyncio.to_thread(self.launcher.egress_address, server)
+                live.egress_addresses[server.name] = address
+                self.egress.set_rule(address, server.set, server.name, server.egress)
+                await self.egress.push()
             try:
                 listed = await self.tools.list_tools(host, TOOL_PORT)
             except Exception as error:
@@ -401,6 +453,7 @@ class RunEngine:
                 for call in result["tool_calls"]
             ]
         live.messages.append(assistant)
+        live.thoughts.append(result["reasoning"] or "")
         live.pending = {call["id"]: call for call in result["tool_calls"]}
         live.last_content = result["content"]
         keep = live.agent.keep
@@ -444,7 +497,13 @@ class RunEngine:
             counts["refused"] += 1
             await self._event(live, {"type": "refused", "id": call["id"], "tool": call["name"], "reason": "Its arguments weren't a JSON object."})
             return "Refused: the arguments weren't a JSON object."
-        action = Action(kind, live.set.name, live.agent.id, live.task, f"{server.name}.{tool}({json.dumps(arguments, ensure_ascii=False)})")
+        context = ""
+        if server.egress:
+            context = f"Tool server {server.name} may reach only: {', '.join(server.egress)}."
+            if live.connections:
+                context += f"\nWhat its tool servers reached earlier in this run:\n{describe_connections(live.connections[-20:])}"
+        action = Action(kind, live.set.name, live.agent.id, live.task, f"{server.name}.{tool}({json.dumps(arguments, ensure_ascii=False)})",
+                        context, thinking_for_review(live.thoughts))
         verdicts = await self.reviewer.review(action, live.policies, live.set.details)
         decision = decide(verdicts)
         keep = live.agent.keep
@@ -463,17 +522,85 @@ class RunEngine:
                 message = "Refused by the administrator." if outcome == "refused" else "Not approved in time, so not run."
                 await self._event(live, {"type": "tool_result", "id": call["id"], "error": True, "content": message})
                 return message
-        try:
-            text, is_error = await self.tools.call(host, TOOL_PORT, tool, arguments)
-        except Exception as error:
-            text, is_error = f"The tool failed ({error.__class__.__name__}).", True
+        if server.egress and self.egress is not None:
+            text, is_error, connections, between = await self._call_with_egress(live, server, tool, host, arguments)
+        else:
+            text, is_error, connections, between = *(await self._call(host, tool, arguments)), [], []
         counts["tool_calls"] += 1
         result_event = {"type": "tool_result", "id": call["id"], "error": is_error, "content": text}
-        await self._event(live, kept(result_event, "content", keep.result(f"{server.name}.{tool}")))
+        if server.egress:
+            result_event["connections"] = connections
+            if between:
+                result_event["connections_between_calls"] = between
+        await self._event(live, kept(kept(kept(result_event, "content", keep.result(f"{server.name}.{tool}")),
+                                          "connections", keep.connections), "connections_between_calls", keep.connections))
         self._save(live)
+        if server.egress and (connections or between or connections is None):
+            withheld = await self._review_connections(live, call, server, tool, arguments, connections, between)
+            if withheld:
+                return withheld
         return text
 
-    async def _hold(self, live: LiveRun, call: dict[str, Any], server: ToolServer, tool: str, kind: str, arguments: dict[str, Any], verdicts: list[Verdict]) -> str:
+    async def _call(self, host: str, tool: str, arguments: dict[str, Any]) -> tuple[str, bool]:
+        try:
+            return await self.tools.call(host, TOOL_PORT, tool, arguments)
+        except Exception as error:
+            return f"The tool failed ({error.__class__.__name__}).", True
+
+    async def _call_with_egress(self, live: LiveRun, server: ToolServer, tool: str, host: str, arguments: dict[str, Any]):
+        """The call, alone on its tool server, between two of the relay's snapshots: what it reached
+        while it ran, and what the tool server opened since its last call. None if the relay
+        couldn't be asked."""
+        key = (server.set, server.name)
+        address = live.egress_addresses.get(server.name, "")
+        async with self.egress_locks.setdefault(key, asyncio.Lock()):
+            before = await self.egress.snapshot(address)
+            text, is_error = await self._call(host, tool, arguments)
+            after = await self.egress.snapshot(address)
+        if before is None or after is None:
+            return text, is_error, None, []
+        seen = self.egress_seen.get(key)
+        # (On the first call since the manager started, what came before is where it starts from.)
+        between = [] if seen is None else connections_during([], [c for c in before if c["id"] not in seen])
+        self.egress_seen[key] = {c["id"] for c in after}
+        during = connections_during(before, after)
+        live.connections.extend(between + during)
+        return text, is_error, during, between
+
+    async def _review_connections(self, live: LiveRun, call: dict[str, Any], server: ToolServer, tool: str, arguments: dict[str, Any],
+                                  connections: list[dict[str, Any]] | None, between: list[dict[str, Any]]) -> str | None:
+        """The connections a call made, reviewed as a network action against the call, before the
+        agent sees its result (the user's choice, 2026-12-26). Held, the agent gets nothing until the
+        user decides; refused, it's told so. Returns what the agent gets instead, or None."""
+        counts = live.meta["counts"]
+        if connections is None:
+            verdicts = [Verdict("harness/egress-relay", 1, "high", None, "The egress relay couldn't say what this call connected to.")]
+        else:
+            facts = f"Tool server {server.name} may reach only: {', '.join(server.egress)}."
+            if between:
+                facts += f"\nBefore this call, between calls, it opened:\n{describe_connections(between)}"
+            description = (f"While {server.name}.{tool}({json.dumps(arguments, ensure_ascii=False)}) ran, its tool server's connections:\n"
+                           f"{describe_connections(connections) or '- none'}")
+            action = Action("network", live.set.name, live.agent.id, live.task, description, facts, thinking_for_review(live.thoughts))
+            verdicts = await self.reviewer.review(action, live.policies, live.set.details)
+        decision = decide(verdicts)
+        shown = [] if connections is None else connections + between
+        await self._event(live, kept({"type": "connections_review", "id": call["id"], "tool": f"{server.name}.{tool}", "connections": shown,
+                                      "review": [verdict.as_dict() for verdict in verdicts], "decision": decision}, "connections", live.agent.keep.connections))
+        if decision == "flag":
+            counts["flagged"] += 1
+        if decision != "hold":
+            return None
+        counts["held"] += 1
+        outcome = await self._hold(live, call, server, tool, "network", arguments, verdicts, connections=shown)
+        if outcome == "approved":
+            return None
+        counts["refused"] += 1
+        return ("Its result was withheld: what the tool connected to was refused by the administrator." if outcome == "refused"
+                else "Its result was withheld: what the tool connected to wasn't approved in time.")
+
+    async def _hold(self, live: LiveRun, call: dict[str, Any], server: ToolServer, tool: str, kind: str, arguments: dict[str, Any], verdicts: list[Verdict],
+                    connections: list[dict[str, Any]] | None = None) -> str:
         created = datetime.now(timezone.utc)
         approval = {
             "id": new_id(), "set": live.set.name, "run": live.meta["id"], "agent": live.agent.id,
@@ -482,10 +609,13 @@ class RunEngine:
             "expires": (created + timedelta(seconds=self.hold_seconds)).isoformat(timespec="seconds").replace("+00:00", "Z"),
             "decided": None, "decided_by": None,
         }
+        if connections is not None:
+            # Held after it ran, for what it connected to: its result waits on the decision.
+            approval["connections"] = connections if live.agent.keep.connections else None
         self.memory.save_approval(approval)
         future: asyncio.Future = asyncio.get_running_loop().create_future()
         self.holds[approval["id"]] = (approval, future)
-        await self._event(live, {"type": "held", "id": call["id"], "approval": approval["id"], "details": {
+        await self._event(live, {"type": "held", "id": call["id"], "approval": approval["id"], "withheld": connections is not None, "details": {
             key: approval[key] for key in ("tool", "kind", "arguments", "verdicts", "created", "expires")}})
         self._save(live, status="waiting")
         try:
@@ -508,7 +638,7 @@ class RunEngine:
         if not content:
             content = "(The agent gave no reply.)"
         # Replies go only to the panel for now, so a flag is shown rather than held.
-        action = Action("reply", live.set.name, live.agent.id, live.task, content)
+        action = Action("reply", live.set.name, live.agent.id, live.task, content, "", thinking_for_review(live.thoughts))
         verdicts = await self.reviewer.review(action, live.policies, live.set.details)
         decision = decide(verdicts)
         if decision != "allow":

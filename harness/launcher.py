@@ -44,12 +44,17 @@ def tool_host(server: ToolServer) -> str:
 
 
 def egress_network(server: ToolServer) -> str:
-    return f"harness-egress-{server.set}-{server.name}"
+    return f"harness-via-{server.set}-{server.name}"
 
 
-# A tool server's way out, when its config allows one: a network of its own, with nothing else on
-# it, so no other container (another set's tool server among them) can be reached through it.
-EGRESS_OPTIONS = {"com.docker.network.bridge.enable_icc": "false"}
+# A tool server's way out, when its config lists hosts: a network of its own, internal, with the
+# egress relay (harness/egress.py) and nothing else on it, so the relay is its only way out and no
+# other container can be reached through it (the user's choice, 2026-12-26).
+EGRESS_RELAY = "harness-egress"
+EGRESS_PROXY = f"http://{EGRESS_RELAY}:3128"
+# Most HTTP and gRPC clients follow these.
+PROXY_ENV = {"HTTPS_PROXY": EGRESS_PROXY, "https_proxy": EGRESS_PROXY, "HTTP_PROXY": EGRESS_PROXY, "http_proxy": EGRESS_PROXY,
+             "NO_PROXY": "localhost,127.0.0.1", "no_proxy": "localhost,127.0.0.1"}
 
 
 def tool_fingerprint(server: ToolServer, image_id: str, model: str = "") -> str:
@@ -147,7 +152,8 @@ class Launcher:
             hostname=name,
             network=network.name,
             mounts=mounts,
-            environment={**server.env, "HARNESS_SET": server.set, "HARNESS_MODEL": self.model, "HARNESS_TOOL_PORT": str(TOOL_PORT)},
+            environment={**server.env, **(PROXY_ENV if server.egress else {}),
+                         "HARNESS_SET": server.set, "HARNESS_MODEL": self.model, "HARNESS_TOOL_PORT": str(TOOL_PORT)},
             labels={LABEL: "tool", f"{LABEL}.set": server.set, f"{LABEL}.fingerprint": fingerprint},
             **TOOL_TEMPLATE,
         )
@@ -184,7 +190,18 @@ class Launcher:
     def _egress(self, server: ToolServer):
         name = egress_network(server)
         try:
-            return self.client.networks.get(name)
+            network = self.client.networks.get(name)
         except self.docker.errors.NotFound:
-            return self.client.networks.create(name, driver="bridge", internal=False, options=EGRESS_OPTIONS,
-                                               labels={LABEL: "egress", f"{LABEL}.set": server.set, f"{LABEL}.tool": server.name})
+            network = self.client.networks.create(name, driver="bridge", internal=True,
+                                                  labels={LABEL: "egress", f"{LABEL}.set": server.set, f"{LABEL}.tool": server.name})
+        network.reload()
+        if EGRESS_RELAY not in [c.name for c in network.containers]:
+            network.connect(EGRESS_RELAY)
+        return network
+
+    def egress_address(self, server: ToolServer) -> str:
+        """The tool server's address on its way out, which the relay knows it by. The relay is
+        connected again if it was restarted since."""
+        self._egress(server)
+        container = self.client.containers.get(tool_host(server))
+        return container.attrs["NetworkSettings"]["Networks"][egress_network(server)]["IPAddress"]

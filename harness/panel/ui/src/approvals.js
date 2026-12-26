@@ -46,6 +46,10 @@ function approvalPanel(a, base, sub) {
     ${block(a.task)}
     <div class="text-xs font-semibold uppercase tracking-wide text-base-content/45 mt-5 mb-1">Action: ${a.tool} (${a.kind})</div>
     ${block(JSON.stringify(a.arguments, null, 2))}
+    ${"connections" in a ? html`<div class="text-xs font-semibold uppercase tracking-wide text-base-content/45 mt-5 mb-1">
+      Held after it ran, for what it connected to: its result waits for you</div>
+      ${a.connections == null ? html`<p class="text-sm">Not kept.</p>` : html`<ul class="text-xs font-mono">${a.connections.map((c) => html`<li>
+        ${c.host}:${c.port} · ${c.allowed ? `sent ${c.up} B, received ${c.down} B` : `refused: ${c.reason}`}</li>`)}</ul>`}` : ""}
     <div class="text-xs font-semibold uppercase tracking-wide text-base-content/45 mt-5 mb-2">What the review found</div>
     ${verdictTable(a.verdicts.filter((v) => v.violation !== false))}`;
 }

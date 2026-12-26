@@ -168,10 +168,19 @@ name the same set.
   the manager holds the conversation, calls the model, has each tool call reviewed, holds what
   needs approval and hands every event to the agent's record tool.
 - `harness/agent.py`: the agent's side, inside its sealed container: a thin loop.
-- `harness/reviewer.py`: one call per policy, in parallel; high severity holds.
+- `harness/reviewer.py`: one call per policy, in parallel; high severity holds. Each review is told
+  the agent's thinking in the run (cut to its most recent 6,000 characters) and, for a tool server
+  with egress, the hosts it may reach and what it reached; with thinking, each policy is judged on
+  the action alone and with it, and the worse counts, so thinking raises flags but never clears one.
 - `harness/launcher.py`: the fixed container templates. Configs never choose mounts, networks or
-  privileges; a tool server's config can only say `egress: true`, which gives it a way out to the
-  internet on a network of its own. Agents never have one.
+  privileges; a tool server's config can only list the hosts it may reach (`egress`), which puts it
+  on an internal network of its own with the egress relay. Agents never have a way out.
+- `harness/egress.py`: the egress relay (`harness-egress`), a tool server's only way out: an HTTP
+  CONNECT proxy allowing only its listed hosts, never the host's own or the cloud's metadata
+  addresses, and on port 443 only a TLS handshake naming the same host. It sees where each
+  connection goes and how much moves, never what's in it, and keeps nothing on disk. Calls to such
+  a tool server run one at a time; after each, its connections are reviewed before the agent sees
+  the result, and held for approval if they don't fit the call (the user's choices, 2026-12-26).
 - `harness/relay.py`: the relays the manager and the panel reach out through. Neither has a way
   out of its own, being only on internal networks: the manager reaches the agents' model server
   through one relay to that one address (`HARNESS_MODEL_URL`'s host and port: over `http`, as a

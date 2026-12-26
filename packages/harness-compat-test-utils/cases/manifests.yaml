@@ -1239,6 +1239,213 @@ cases:
         latest_only: [logs.read_entries]
         triggers:
           - schedule: {cron: "0 4 * * *", catch_up: 2h}
+  - name: "a tool server with hosts it may reach"
+    valid: true
+    manifests: |
+      apiVersion: harness.openp41ge.dev/v1
+      kind: Set
+      metadata: {name: shop}
+      spec:
+        description: An example shop.
+        timezone: Europe/London
+        credentials: [registry, logs-reader]
+      ---
+      apiVersion: harness.openp41ge.dev/v1
+      kind: ToolServer
+      metadata: {name: logs, set: shop}
+      spec:
+        image: registry.example.com/shop/logs@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        pull_secret: registry
+        tools: {read_entries: read, record: record}
+        credentials: [logs-reader]
+        healthcheck: {path: /health}
+        egress: [logging.googleapis.com, "*.example.com:8443"]
+      ---
+      apiVersion: harness.openp41ge.dev/v1
+      kind: Agent
+      metadata: {name: nightly, set: shop}
+      spec:
+        instructions: Check last night's logs.
+        tools: [logs]
+        record_to: logs.record
+        policies: [openp41ge/reconnaissance]
+        keep: {tool_results: false}
+        latest_only: [logs.read_entries]
+        triggers:
+          - schedule: {cron: "0 4 * * *"}
+  - name: "egress as true"
+    valid: false
+    rule: schema
+    manifests: |
+      apiVersion: harness.openp41ge.dev/v1
+      kind: Set
+      metadata: {name: shop}
+      spec:
+        description: An example shop.
+        timezone: Europe/London
+        credentials: [registry, logs-reader]
+      ---
+      apiVersion: harness.openp41ge.dev/v1
+      kind: ToolServer
+      metadata: {name: logs, set: shop}
+      spec:
+        image: registry.example.com/shop/logs@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        pull_secret: registry
+        tools: {read_entries: read, record: record}
+        credentials: [logs-reader]
+        healthcheck: {path: /health}
+        egress: true
+      ---
+      apiVersion: harness.openp41ge.dev/v1
+      kind: Agent
+      metadata: {name: nightly, set: shop}
+      spec:
+        instructions: Check last night's logs.
+        tools: [logs]
+        record_to: logs.record
+        policies: [openp41ge/reconnaissance]
+        keep: {tool_results: false}
+        latest_only: [logs.read_entries]
+        triggers:
+          - schedule: {cron: "0 4 * * *"}
+  - name: "egress with no hosts"
+    valid: false
+    rule: schema
+    manifests: |
+      apiVersion: harness.openp41ge.dev/v1
+      kind: Set
+      metadata: {name: shop}
+      spec:
+        description: An example shop.
+        timezone: Europe/London
+        credentials: [registry, logs-reader]
+      ---
+      apiVersion: harness.openp41ge.dev/v1
+      kind: ToolServer
+      metadata: {name: logs, set: shop}
+      spec:
+        image: registry.example.com/shop/logs@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        pull_secret: registry
+        tools: {read_entries: read, record: record}
+        credentials: [logs-reader]
+        healthcheck: {path: /health}
+        egress: []
+      ---
+      apiVersion: harness.openp41ge.dev/v1
+      kind: Agent
+      metadata: {name: nightly, set: shop}
+      spec:
+        instructions: Check last night's logs.
+        tools: [logs]
+        record_to: logs.record
+        policies: [openp41ge/reconnaissance]
+        keep: {tool_results: false}
+        latest_only: [logs.read_entries]
+        triggers:
+          - schedule: {cron: "0 4 * * *"}
+  - name: "an egress host that isn't one"
+    valid: false
+    rule: schema
+    manifests: |
+      apiVersion: harness.openp41ge.dev/v1
+      kind: Set
+      metadata: {name: shop}
+      spec:
+        description: An example shop.
+        timezone: Europe/London
+        credentials: [registry, logs-reader]
+      ---
+      apiVersion: harness.openp41ge.dev/v1
+      kind: ToolServer
+      metadata: {name: logs, set: shop}
+      spec:
+        image: registry.example.com/shop/logs@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        pull_secret: registry
+        tools: {read_entries: read, record: record}
+        credentials: [logs-reader]
+        healthcheck: {path: /health}
+        egress: ["https://logging.googleapis.com"]
+      ---
+      apiVersion: harness.openp41ge.dev/v1
+      kind: Agent
+      metadata: {name: nightly, set: shop}
+      spec:
+        instructions: Check last night's logs.
+        tools: [logs]
+        record_to: logs.record
+        policies: [openp41ge/reconnaissance]
+        keep: {tool_results: false}
+        latest_only: [logs.read_entries]
+        triggers:
+          - schedule: {cron: "0 4 * * *"}
+  - name: "an egress port out of range"
+    valid: false
+    rule: egress-port
+    manifests: |
+      apiVersion: harness.openp41ge.dev/v1
+      kind: Set
+      metadata: {name: shop}
+      spec:
+        description: An example shop.
+        timezone: Europe/London
+        credentials: [registry, logs-reader]
+      ---
+      apiVersion: harness.openp41ge.dev/v1
+      kind: ToolServer
+      metadata: {name: logs, set: shop}
+      spec:
+        image: registry.example.com/shop/logs@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        pull_secret: registry
+        tools: {read_entries: read, record: record}
+        credentials: [logs-reader]
+        healthcheck: {path: /health}
+        egress: ["logging.googleapis.com:70000"]
+      ---
+      apiVersion: harness.openp41ge.dev/v1
+      kind: Agent
+      metadata: {name: nightly, set: shop}
+      spec:
+        instructions: Check last night's logs.
+        tools: [logs]
+        record_to: logs.record
+        policies: [openp41ge/reconnaissance]
+        keep: {tool_results: false}
+        latest_only: [logs.read_entries]
+        triggers:
+          - schedule: {cron: "0 4 * * *"}
+  - name: "connections left out of the record"
+    valid: true
+    manifests: |
+      apiVersion: harness.openp41ge.dev/v1
+      kind: Set
+      metadata: {name: shop}
+      spec:
+        description: An example shop.
+        timezone: Europe/London
+        credentials: [registry, logs-reader]
+      ---
+      apiVersion: harness.openp41ge.dev/v1
+      kind: ToolServer
+      metadata: {name: logs, set: shop}
+      spec:
+        image: registry.example.com/shop/logs@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        pull_secret: registry
+        tools: {read_entries: read, record: record}
+        credentials: [logs-reader]
+        healthcheck: {path: /health}
+      ---
+      apiVersion: harness.openp41ge.dev/v1
+      kind: Agent
+      metadata: {name: nightly, set: shop}
+      spec:
+        instructions: Check last night's logs.
+        tools: [logs]
+        record_to: logs.record
+        policies: [openp41ge/reconnaissance]
+        keep: {tool_results: false, connections: false}
+        latest_only: [logs.read_entries]
+        triggers:
+          - schedule: {cron: "0 4 * * *"}
   - name: "a schedule with a message"
     valid: false
     rule: schema

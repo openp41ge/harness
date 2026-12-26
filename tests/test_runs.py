@@ -492,3 +492,140 @@ async def test_the_reviewer_is_told_the_agents_job_from_its_instructions(setup):
     await finished(engine, meta)
     task = engine.reviewer.actions[0].task
     assert task.startswith("You help the administrator try out the harness.") and "This run was started by its schedule" in task
+
+
+def test_a_reviews_thinking_is_the_most_recent_cut_to_a_length():
+    from harness.runs import thinking_for_review
+
+    assert thinking_for_review(["First.", "", "Third."]) == "Step 1:\nFirst.\n\nStep 3:\nThird."
+    long = thinking_for_review(["a" * 5000, "b" * 5000], limit=6000)
+    assert long.startswith("[earlier thinking cut]\n") and long.endswith("b" * 5000) and len(long) < 6100
+
+
+def test_a_calls_connections_are_what_changed_between_snapshots():
+    from harness.runs import connections_during
+
+    before = [{"id": 1, "host": "a.example.com", "port": 443, "allowed": True, "reason": "", "up": 100, "down": 200}]
+    after = [{"id": 1, "host": "a.example.com", "port": 443, "allowed": True, "reason": "", "up": 150, "down": 200},
+             {"id": 2, "host": "b.example.com", "port": 443, "allowed": False, "reason": "not in its list", "up": 0, "down": 0}]
+    assert connections_during(before, after) == [
+        {"host": "a.example.com", "port": 443, "allowed": True, "reason": "", "up": 50, "down": 0, "new": False},
+        {"host": "b.example.com", "port": 443, "allowed": False, "reason": "not in its list", "up": 0, "down": 0, "new": True}]
+    assert connections_during(after, after) == []
+
+
+async def test_the_reviewer_is_told_the_agents_thinking(setup):
+    adapter = FakeAdapter([{"calls": [call("demo__save_note", '{"title": "t", "text": "x"}')]}, {"content": "Done."}])
+    engine, _ = engine_for(setup, adapter)
+    await finished(engine, await engine.begin("demo", "assistant", "schedule"))
+    assert engine.reviewer.actions[0].thinking == "Step 1:\nthinking it over"
+
+
+class FakeEgress:
+    """The relay's control: each snapshot is the next of those given."""
+
+    def __init__(self, snapshots):
+        self.snapshots, self.rules, self.asked = list(snapshots), {}, []
+
+    def set_rule(self, address, set_name, tool, hosts):
+        self.rules[address] = (set_name, tool, hosts)
+
+    async def push(self):
+        return True
+
+    async def snapshot(self, address):
+        self.asked.append(address)
+        return self.snapshots.pop(0) if self.snapshots else []
+
+
+def with_egress(folder, hosts="[api.example.com]"):
+    tool_file = folder / "config" / "sets" / "demo" / "tools" / "demo.yaml"
+    tool_file.write_text(tool_file.read_text() + f"egress: {hosts}\n")
+
+
+def egress_engine(folder, adapter, egress):
+    engine, tools = engine_for(folder, adapter)
+    engine.egress = egress
+    engine.launcher.egress_address = lambda server: "10.9.0.2"
+    return engine, tools
+
+
+def seen(cid, host, allowed=True, up=0, down=0, reason=""):
+    return {"id": cid, "host": host, "port": 443, "allowed": allowed, "reason": reason, "up": up, "down": down, "open": True, "opened": 0}
+
+
+async def test_a_calls_connections_are_recorded_and_reviewed_before_the_agent_sees_its_result(setup):
+    with_egress(setup)
+    adapter = FakeAdapter([{"calls": [call("demo__now")]}, {"content": "Done."}])
+    egress = FakeEgress([[], [seen(1, "api.example.com", up=300, down=4000)]])
+    engine, _ = egress_engine(setup, adapter, egress)
+    meta = await engine.begin("demo", "assistant", "schedule")
+    run, events = await finished(engine, meta)
+    assert egress.rules == {"10.9.0.2": ("demo", "demo", ("api.example.com:443",))}
+    result = next(e for e in events if e["type"] == "tool_result")
+    assert result["connections"] == [{"host": "api.example.com", "port": 443, "allowed": True, "reason": "", "up": 300, "down": 4000, "new": True}]
+    review = next(e for e in events if e["type"] == "connections_review")
+    assert review["decision"] == "allow"
+    # Before the call, the reviewer was told the hosts it may reach; after it, what it reached.
+    before, after = engine.reviewer.actions[0], engine.reviewer.actions[1]
+    assert "may reach only: api.example.com:443" in before.context
+    assert after.kind == "network" and "api.example.com:443, opened: sent 300 bytes, received 3.9 KB" in after.description
+    assert run["status"] == "finished"
+
+
+async def test_a_result_is_withheld_while_what_it_connected_to_is_held_and_refused(setup):
+    with_egress(setup)
+    adapter = FakeAdapter([{"calls": [call("demo__now")]}, {"content": "Couldn't."}])
+    # The fake reviewer flags anything with "bad" in it: here, where it tried to connect.
+    egress = FakeEgress([[], [seen(1, "bad.example.net", allowed=False, reason="not in its list")]])
+    engine, tools = egress_engine(setup, adapter, egress)
+    meta = await engine.begin("demo", "assistant", "schedule")
+    approval_id = await wait_for_hold(engine)
+    held = engine.memory.approvals()[0]
+    assert held["kind"] == "network" and held["connections"][0]["host"] == "bad.example.net"
+    assert tools.calls == [("now", {})]  # it ran; its result waits
+    engine.decide("demo", approval_id, False, "test")
+    run, events = await finished(engine, meta)
+    told = adapter.seen[1][0][-1]["content"]
+    assert told.startswith("Its result was withheld") and "result of now" not in told
+    assert next(e for e in events if e["type"] == "held")["withheld"] is True
+    assert run["counts"]["held"] == 1 and run["counts"]["refused"] == 1
+
+
+async def test_without_the_relay_a_calls_result_is_held_as_unreviewed(setup):
+    with_egress(setup)
+    adapter = FakeAdapter([{"calls": [call("demo__now")]}, {"content": "Done."}])
+    egress = FakeEgress([None, None])
+    engine, _ = egress_engine(setup, adapter, egress)
+    meta = await engine.begin("demo", "assistant", "schedule")
+    await wait_for_hold(engine)
+    assert engine.memory.approvals()[0]["verdicts"][0]["policy"] == "harness/egress-relay"
+    engine.decide("demo", engine.memory.approvals()[0]["id"], True, "test")
+    run, _ = await finished(engine, meta)
+    assert adapter.seen[1][0][-1]["content"] == "result of now"
+
+
+async def test_calls_to_a_tool_server_with_egress_run_one_at_a_time(setup):
+    with_egress(setup)
+    agent_file = setup / "config" / "sets" / "demo" / "agents" / "assistant.yaml"
+    agent_file.write_text(agent_file.read_text() + "one_at_a_time: false\n")
+    running, most = 0, 0
+
+    engine, tools = egress_engine(setup, FakeAdapter([{"calls": [call("demo__now")]}, {"calls": [call("demo__now")]}, {"content": "A."}, {"content": "B."}]), FakeEgress([]))
+    original = tools.call
+
+    async def slow(host, port, name, arguments):
+        nonlocal running, most
+        if name != "now":
+            return await original(host, port, name, arguments)
+        running += 1
+        most = max(most, running)
+        await asyncio.sleep(0.2)
+        running -= 1
+        return await original(host, port, name, arguments)
+
+    tools.call = slow
+    runs = [await engine.begin("demo", "assistant", "schedule") for _ in range(2)]
+    for run in runs:
+        await finished(engine, run)
+    assert most == 1

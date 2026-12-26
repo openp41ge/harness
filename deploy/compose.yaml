@@ -17,7 +17,7 @@ networks:
   model:          # the manager and the model relay only
     name: harness-model
     internal: true
-  out:            # the model relay's way to the agents' model server (HARNESS_MODEL_URL)
+  out:            # the relays' way out: the model relay's to the agents' model server, the egress relay's to tool servers' hosts
     name: harness-out
 
 # The manager and the panel have no way out (the plan's item 3, built 2026-12-26): both are only on
@@ -78,6 +78,19 @@ services:
     user: "${HARNESS_UID:?}:${HARNESS_UID:?}"
     env_file: []
     networks: [model, out]
+
+  # A tool server's only way out, to the hosts its config lists (harness/egress.py; the user's
+  # choice, 2026-12-26). The manager connects it to each such tool server's own internal network,
+  # and sends it the rules over a socket in the run folder they share. It holds no secrets.
+  egress:
+    <<: *sealed
+    container_name: harness-egress
+    command: [python, -m, harness.egress, --listen, "0.0.0.0:3128", --control, /run/harness-egress/socket]
+    user: "${HARNESS_UID:?}:${HARNESS_UID:?}"
+    env_file: []
+    volumes:
+      - ${HARNESS_HOME:?}/run/egress:/run/harness-egress
+    networks: [out]
 
   panel:
     <<: *sealed

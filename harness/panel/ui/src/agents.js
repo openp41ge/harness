@@ -115,7 +115,10 @@ function toolPanel(set, server) {
     ${row("Image", html`<code>${server.image}</code>`)}
     ${row("Tools", html`<ul class="list-disc ml-5">${Object.entries(server.tools).map(([name, kind]) => html`<li>${name} (${kind})</li>`)}</ul>`)}
     ${row("Credentials", server.credentials.join(", ") || "None.")}
-    ${row("The internet", server.egress ? "Can reach it, through a network of its own." : "Can't reach it: only the manager can reach the tool server.")}
+    ${row("The internet", server.egress.length
+      ? html`Only these hosts, through the harness's egress relay, which records each connection:
+        <ul class="list-disc ml-5 font-mono text-xs mt-1">${server.egress.map((host) => html`<li>${host}</li>`)}</ul>`
+      : "Can't reach it: only the manager can reach the tool server.")}
     ${row(`${server.name}.yaml`, html`${muted(`sets/${set.name}/tools/${server.name}.yaml, as submitted.`)}${block(server.yaml)}`)}`;
 }
 

@@ -128,10 +128,15 @@ def test_a_tool_server_has_no_way_out_unless_its_config_says_so():
     loaded = config.load(EXAMPLE, POLICIES)
     set_ = loaded.sets["demo"]
     base = {"image": "harness:dev", "tools": {"now": "read"}, "healthcheck": {"path": "/health"}}
-    assert not config.parse_tool_server(set_, "t", base).egress
-    assert config.parse_tool_server(set_, "t", {**base, "egress": True}).egress
-    with pytest.raises(ConfigError):
-        config.parse_tool_server(set_, "t", {**base, "egress": "google.com"})
+    assert config.parse_tool_server(set_, "t", base).egress == ()
+    # The hosts it may reach, each with a port (the user's choice, 2026-12-26).
+    hosts = config.parse_tool_server(set_, "t", {**base, "egress": ["logging.googleapis.com", "*.example.com:8443", "logging.googleapis.com:443"]}).egress
+    assert hosts == ("logging.googleapis.com:443", "*.example.com:8443")
+    with pytest.raises(ConfigError, match="not true"):
+        config.parse_tool_server(set_, "t", {**base, "egress": True})
+    for wrong in ("google.com", [], ["Google.com"], ["*"], ["*.com.*"], ["example.com:0"], ["example.com:70000"], ["http://example.com"], ["localhost"]):
+        with pytest.raises(ConfigError):
+            config.parse_tool_server(set_, "t", {**base, "egress": wrong})
 
 
 def test_every_tool_server_gives_a_healthcheck():

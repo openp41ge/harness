@@ -38,6 +38,7 @@ spec:
   tools: {read_entries: read, record: record}
   credentials: [logs-reader]         # mounted read-only at /run/secrets/<name>
   healthcheck: {path: /health}       # timeout_seconds if not 60
+  egress: [logging.googleapis.com]   # the hosts it may reach, if any (host, host:port or *.domain)
 ---
 apiVersion: harness.openp41ge.dev/v1
 kind: Agent
@@ -121,3 +122,8 @@ The package's major version follows the manifests' `apiVersion`: 1.x checks
 1.3.0 takes `message` out of a schedule, and refuses it: an agent does one thing, said once in its
 `instructions`, its only prompt, and each run starts with a line from the harness saying what
 started it and when. Move a schedule's message into the agent's instructions.
+
+1.4.0 makes a tool server's `egress` a list of the hosts it may reach, through the harness's egress
+relay alone, and refuses `egress: true`: list the hosts instead (`logging.googleapis.com`,
+`db.example.com:5432`, `*.example.com`). Each call's connections go in its record, unless an agent's
+`keep` says `connections: false`.

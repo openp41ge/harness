@@ -80,6 +80,12 @@ function gate(at, what, decision, review, extra = "") {
     </div>`;
 }
 
+/** Where a tool server with egress connected (harness/egress.py), and how much moved. */
+const size = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`);
+const netList = (connections) => html`<ul class="text-xs font-mono mt-1 space-y-0.5">${connections.map((c) => html`<li>
+  ${c.allowed ? html`${c.host}:${c.port} <span class="opacity-60">· sent ${size(c.up)}, received ${size(c.down)}</span>`
+    : html`<span class="text-error">${c.host}:${c.port} · refused: ${c.reason}</span>`}</li>`)}</ul>`;
+
 /** A tool call posted to its tool server, once through the gate. */
 const posted = (call, at) => bubble("start", html`Posted to <span class="font-mono">${call.tool}</span> (${call.kind})`, at,
   call.arguments == null ? notKept(call, "arguments", "Arguments") : args(call.arguments), "chat-bubble-neutral");
@@ -117,16 +123,28 @@ function conversation(events, setName, pending) {
           <harness-decide .set=${setName} .approval=${waiting.id}></harness-decide></div>` : "";
       }
       case "approval": {
-        const call = calls.get(helds.get(event.approval)?.id);
+        const held = helds.get(event.approval);
+        const call = calls.get(held?.id);
         const approved = event.status === "approved";
+        // Held after it ran, for what it connected to: approved, its result goes on to the agent.
+        if (held?.withheld) return note(event.at, html`${badge(event.status)} ${event.by ? `by ${event.by}` : ""}
+          · ${approved ? "its result goes on to the agent" : "its result is withheld from the agent"}`);
         return html`${note(event.at, html`${badge(event.status)} ${event.by ? `by ${event.by}` : ""}`)}
           ${approved && call ? posted(call, event.at) : ""}`;
       }
+      case "connections_review":
+        return gate(event.at, html`of what <span class="font-mono">${event.tool}</span> connected to`, event.decision, event.review,
+          event.connections == null ? notKept(event, "connections", "Connections") : netList(event.connections));
       case "tool_result": {
         const call = calls.get(event.id);
+        const reached = !("connections" in event) ? ""
+          : event.connections == null ? notKept(event, "connections", "Connections")
+            : html`<div class="mt-2 text-xs opacity-80">${event.connections.length ? `Connected to ${event.connections.length} while it ran:` : "Connected to nothing while it ran."}</div>
+              ${netList(event.connections)}${event.connections_between_calls?.length
+                ? html`<div class="mt-2 text-xs text-warning">Opened between calls:</div>${netList(event.connections_between_calls)}` : ""}`;
         return bubble("start", html`<span class="font-mono">${call?.tool ?? "Tool"}</span> returned${event.error ? " an error" : ""}`, event.at,
-          event.content == null ? notKept(event, "content", "Result")
-            : event.content.length > 600 ? fold(`${event.content.length.toLocaleString()} characters`, words(event.content)) : words(event.content),
+          html`${event.content == null ? notKept(event, "content", "Result")
+            : event.content.length > 600 ? fold(`${event.content.length.toLocaleString()} characters`, words(event.content)) : words(event.content)}${reached}`,
           event.error ? "chat-bubble-error" : "chat-bubble-neutral");
       }
       case "reply":

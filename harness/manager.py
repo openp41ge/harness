@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field
 from . import api as config_api
 from . import config as configuration
 from .config import ConfigError
+from .egress import Link
 from .provider import OpenAICompatible, Provider
 from .memory import Memory
 from .reviewer import Reviewer
@@ -47,6 +48,8 @@ class Settings:
         self.secrets_dir = Path(env.get("HARNESS_SECRETS", "/secrets"))
         # The manager's own running state (harness/state.py): what's live, schedules, what's held.
         self.state_dir = Path(env.get("HARNESS_STATE", "/state"))
+        # The egress relay's control socket (harness/egress.py), in the run folder it shares with it.
+        self.egress_control = env.get("HARNESS_EGRESS_CONTROL", str(self.run_dir / "egress" / "socket"))
         self.image = env.get("HARNESS_IMAGE", "harness:dev")
         # The harness assumes no model (the user's rule, 2026-12-24): the deployment names the one
         # model every agent runs on and its reviewer, and the manager won't start without them.
@@ -102,7 +105,7 @@ def create_app(settings: Settings, engine: RunEngine | None = None, client: http
                 load, Memory(settings.linger_seconds), model, settings.model, Reviewer(reviewer_adapter, settings.reviewer_model),
                 Launcher(settings.image, settings.host_run_dir, settings.host_secrets_dir, settings.model), MCPTools(), settings.run_dir,
                 max_concurrent=settings.max_concurrent, hold_seconds=settings.hold_seconds,
-                state=State(settings.state_dir),
+                state=State(settings.state_dir), egress=Link(settings.egress_control),
             )
             await asyncio.to_thread(state["engine"].clear_leftovers)
             # First, anything to catch up on: runs a restart cut off, runs held while it drained,

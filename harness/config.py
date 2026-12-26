@@ -84,10 +84,10 @@ class ToolServer:
     tools: dict[str, str]  # tool name -> kind
     credentials: tuple[str, ...]
     env: dict[str, str]
-    # Whether it may reach the internet, on a network of its own (the user's choice, 2026-12-24:
-    # a tool server whose calls are fixed in its code, with no dependencies to go wrong, needs no
-    # proxy to gate them). Every other tool server, and every agent, has no way out.
-    egress: bool = False
+    # The hosts it may reach, each "host:port" ("*.domain" for any under one), through the harness's
+    # egress relay alone (harness/egress.py): the user's choice, 2026-12-26, in place of a network
+    # with the open internet (2026-12-24). Empty, it has no way out, as no agent has.
+    egress: tuple[str, ...] = ()
     # The set's credential its image is pulled from its registry with (the user's choice,
     # 2026-12-25: each project's CI publishes its image, which the harness pulls by digest). Without
     # one, the image is one on the host already (built there, or the harness's own).
@@ -145,13 +145,15 @@ class Keep:
     reply: bool = True
     arguments: bool = True  # what the model passed to a tool (also in approvals)
     tool_results: bool | tuple[str, ...] = True  # all, none, or only these "server.tool"s
+    connections: bool = True  # where a tool server with egress connected, and how much moved (2026-12-26)
 
     def result(self, tool: str) -> bool:
         return self.tool_results if isinstance(self.tool_results, bool) else tool in self.tool_results
 
     def as_dict(self) -> dict[str, Any]:
         results = self.tool_results if isinstance(self.tool_results, bool) else list(self.tool_results)
-        return {"reasoning": self.reasoning, "content": self.content, "reply": self.reply, "arguments": self.arguments, "tool_results": results}
+        return {"reasoning": self.reasoning, "content": self.content, "reply": self.reply, "arguments": self.arguments, "tool_results": results,
+                "connections": self.connections}
 
 
 @dataclass(frozen=True)
@@ -274,9 +276,7 @@ def parse_tool_server(set_: CredentialSet, name: str, data: Any) -> ToolServer:
     env = data.get("env") or {}
     if not isinstance(env, dict) or not all(isinstance(k, str) and re.match(r"^[A-Z][A-Z0-9_]*$", k) and isinstance(v, str) for k, v in env.items()):
         raise ConfigError(f"Tool server {name}: env must map variable names to text.")
-    egress = data.get("egress", False)
-    if not isinstance(egress, bool):
-        raise ConfigError(f"Tool server {name}: egress must be true or false.")
+    egress = parse_egress(name, data.get("egress"))
     pull_secret = data.get("pull_secret") or ""
     if pull_secret and (not isinstance(pull_secret, str) or pull_secret not in set_.credentials):
         raise ConfigError(f"Tool server {name}: pull_secret names {pull_secret!r}, which {set_.name} doesn't hold.")
@@ -284,6 +284,28 @@ def parse_tool_server(set_: CredentialSet, name: str, data: Any) -> ToolServer:
         raise ConfigError(f"Tool server {name}: an image pulled from a registry is named by its digest, as name@sha256:<64 hex digits>.")
     return ToolServer(set_.name, name, image, _strings(data.get("command"), f"Tool server {name}: command"), dict(tools), credentials, dict(env), egress, pull_secret,
                       parse_healthcheck(name, data.get("healthcheck")))
+
+
+# A host a tool server may reach: a name (or "*." and a domain, for any name under it), and a port,
+# 443 if not given. Lower case, as hosts are compared.
+EGRESS_HOST = re.compile(r"^(\*\.)?[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+(:[1-9][0-9]{0,4})?$")
+
+
+def parse_egress(name: str, data: Any) -> tuple[str, ...]:
+    """The hosts, each as host:port."""
+    if data is None or data is False:
+        return ()
+    if data is True:
+        raise ConfigError(f"Tool server {name}: egress lists the hosts it may reach (such as [logging.googleapis.com]), not true: "
+                          "the harness's relay lets it reach those alone.")
+    if not isinstance(data, list) or not data or not all(isinstance(h, str) for h in data):
+        raise ConfigError(f"Tool server {name}: egress is a list of the hosts it may reach.")
+    hosts = []
+    for host in data:
+        if not EGRESS_HOST.match(host) or (":" in host and not 0 < int(host.rsplit(":", 1)[1]) < 65536):
+            raise ConfigError(f"Tool server {name}: {host!r} isn't a host it may reach: give a lower-case name, *.domain, and :port if not 443.")
+        hosts.append(host if ":" in host else f"{host}:443")
+    return tuple(dict.fromkeys(hosts))
 
 
 def parse_healthcheck(name: str, data: Any) -> HealthCheck:
@@ -372,7 +394,7 @@ def parse_keep(set_: CredentialSet, agent_id: str, tool_servers: tuple[str, ...]
         return Keep()
     if not isinstance(data, dict):
         raise ConfigError(f"Agent {agent_id}: keep must be a mapping.")
-    fields = {"reasoning", "content", "reply", "arguments", "tool_results"}
+    fields = {"reasoning", "content", "reply", "arguments", "tool_results", "connections"}
     for key in data:
         if key not in fields:
             raise ConfigError(f"Agent {agent_id}: keep has no setting {key!r}.")
@@ -384,7 +406,8 @@ def parse_keep(set_: CredentialSet, agent_id: str, tool_servers: tuple[str, ...]
         results = _strings(results, f"Agent {agent_id}: keep.tool_results")
         for ref in results:
             _tool_ref(set_, agent_id, tool_servers, ref, "keep.tool_results")
-    return Keep(data.get("reasoning", True), data.get("content", True), data.get("reply", True), data.get("arguments", True), results)
+    return Keep(data.get("reasoning", True), data.get("content", True), data.get("reply", True), data.get("arguments", True), results,
+                data.get("connections", True))
 
 
 def _yaml(path: Path) -> Any:

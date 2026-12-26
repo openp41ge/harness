@@ -76,6 +76,10 @@
           "items": {
             "type": "string"
           }
+        },
+        "connections": {
+          "type": "boolean",
+          "description": "Where its tool servers with egress connected, and how much moved: kept unless false."
         }
       }
     },

@@ -26,7 +26,7 @@ ssh "$HOST" "HARNESS_HOME='$HARNESS_HOME' REVIEWER='$HARNESS_REVIEWER_CONTAINER'
 set -eu
 cd "$HARNESS_HOME"
 # Made here first, as the harness's user, so Docker never creates them as root.
-mkdir -p config run secrets panel api state
+mkdir -p config run run/egress secrets panel api state
 chmod 700 secrets panel api state
 if [ ! -f manager.env ]; then
   umask 077
@@ -53,6 +53,11 @@ if ! docker compose --env-file ../settings.env -f deploy/compose.yaml up -d --fo
 fi
 # (The manager's old network, with a way out, from before it went behind a relay: gone once unused.)
 docker network rm harness-models >/dev/null 2>&1 || true
+# Tool servers' old ways out, the open internet, before the egress relay (2026-12-26): each goes once
+# nothing's on it (a tool server with egress is restarted onto its new network on its next run).
+for old in $(docker network ls --format '{{.Name}}' | grep '^harness-egress-' || true); do
+  docker network rm "$old" >/dev/null 2>&1 || true
+done
 REMOTE
 
 # The images businesses' tool servers run, built on the host from their own repos, at the commits
