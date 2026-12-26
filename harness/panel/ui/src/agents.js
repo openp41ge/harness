@@ -89,7 +89,6 @@ function agentPanel(overview, set, agent, base, sub, open) {
       opener("Set", `${base}/set`, sub === "set", `${set.name}: its set.yaml`),
     )}
     ${row("Id", html`<code>${agent.id}</code> in <code>${set.name}</code>`)}
-    ${row("Model", html`<code>${overview.model}</code>, reviewed by <code>${overview.reviewer_model}</code>: the deployment's, as every agent's`)}
     ${row("Instructions", block(agent.instructions))}
     ${row("Tool servers", agent.tools.length ? openers(...agent.tools.map((name) => {
       const server = set.tool_servers.find((t) => t.name === name);
