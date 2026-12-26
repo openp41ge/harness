@@ -31,8 +31,8 @@ class Approvals extends ColumnPage {
     if (sub === "run") {
       const open = more === "review" ? index : "";
       columns.push({ hash: `${base}/run`, title: "Run", width: "w-[56rem]",
-        body: html`<harness-run .set=${approval.set} .run=${approval.run} .inPanel=${true} .base=${`${base}/run`} .review=${open}></harness-run>` });
-      if (open) columns.push(reviewColumn(`${base}/run`, approval.set, approval.run, open));
+        body: html`<harness-run .set=${approval.set} .run=${approval.run} .inPanel=${true} .base=${`${base}/run`} .review=${open} .gone=${base}></harness-run>` });
+      if (open) columns.push(reviewColumn(`${base}/run`, approval.set, approval.run, open, base));
     }
     return columns;
   }

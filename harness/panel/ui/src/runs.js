@@ -25,8 +25,8 @@ class Runs extends ColumnPage {
     const hash = `runs/${setName}/${runId}`;
     const open = sub === "review" ? index : "";
     return [{ hash, title: "Run", width: "w-[56rem]",
-      body: html`<harness-run .set=${setName} .run=${runId} .inPanel=${true} .base=${hash} .review=${open}></harness-run>` },
-    ...(open ? [reviewColumn(hash, setName, runId, open)] : [])];
+      body: html`<harness-run .set=${setName} .run=${runId} .inPanel=${true} .base=${hash} .review=${open} .gone=${"runs"}></harness-run>` },
+    ...(open ? [reviewColumn(hash, setName, runId, open, "runs")] : [])];
   }
 }
 customElements.define("harness-runs", Runs);
@@ -194,7 +194,8 @@ function conversation(events, setName, pending, base, openReview) {
 
 class Run extends Page {
   // base: the run's own column's address, for its reviews' columns after it; review: the one open.
-  static properties = { set: {}, run: {}, inPanel: {}, base: {}, review: {} };
+  // gone: where to go once the run isn't held any more (the user's choice, 2026-12-26).
+  static properties = { set: {}, run: {}, inPanel: {}, base: {}, review: {}, gone: {} };
 
   constructor() {
     super();
@@ -230,7 +231,7 @@ customElements.define("harness-run", Run);
 const what = { tool_call: "A tool call, before it ran", connections_review: "What a tool call connected to, after it ran, before the agent saw its result", reply: "The agent's reply" };
 
 class Review extends Page {
-  static properties = { set: {}, run: {}, index: {} };
+  static properties = { set: {}, run: {}, index: {}, gone: {} };
 
   load() { return api(`/api/sets/${this.set}/runs/${this.run}`); }
   refreshEvery() { return this.data?.live ? 3000 : 0; }
@@ -257,5 +258,5 @@ class Review extends Page {
 customElements.define("harness-review", Review);
 
 /** The review's column, for a section whose address goes on past a run's with review/<n>. */
-export const reviewColumn = (runHash, set, run, index) =>
-  ({ hash: `${runHash}/review/${index}`, title: "Review", width: "w-[44rem]", body: html`<harness-review .set=${set} .run=${run} .index=${index}></harness-review>` });
+export const reviewColumn = (runHash, set, run, index, gone) =>
+  ({ hash: `${runHash}/review/${index}`, title: "Review", width: "w-[44rem]", body: html`<harness-review .set=${set} .run=${run} .index=${index} .gone=${gone}></harness-review>` });

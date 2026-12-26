@@ -56,8 +56,8 @@ function levels(overview, [setName, agentId, sub, item, more, index]) {
       if (item) {
         const hash = `${base}/runs/${item}`;
         const open = more === "review" ? index : "";
-        columns.push({ hash, title: "Run", width: "w-[56rem]", body: html`<harness-run .set=${set.name} .run=${item} .inPanel=${true} .base=${hash} .review=${open}></harness-run>` });
-        if (open) columns.push(reviewColumn(hash, set.name, item, open));
+        columns.push({ hash, title: "Run", width: "w-[56rem]", body: html`<harness-run .set=${set.name} .run=${item} .inPanel=${true} .base=${hash} .review=${open} .gone=${base}></harness-run>` });
+        if (open) columns.push(reviewColumn(hash, set.name, item, open, base));
       }
       break;
     case "approvals":

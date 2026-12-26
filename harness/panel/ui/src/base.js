@@ -15,7 +15,11 @@ export async function api(path, method = "GET", body) {
     window.dispatchEvent(new CustomEvent("harness-signed-out"));
     throw new Error("Sign in first.");
   }
-  if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : `Request failed (${response.status}).`);
+  if (!response.ok) {
+    const failure = new Error(typeof data.detail === "string" ? data.detail : `Request failed (${response.status}).`);
+    failure.status = response.status;
+    throw failure;
+  }
   return data;
 }
 
@@ -57,6 +61,8 @@ export class Page extends Light {
         this.data = await this.load();
         this.failure = "";
       } catch (caught) {
+        // What it shows is gone (a run let go): back to the column it opened from, if it says one.
+        if (caught.status === 404 && this.gone) { goTo(this.gone); return; }
         this.failure = caught.message;
       }
     }
@@ -72,6 +78,12 @@ export class Page extends Light {
     if (!this.data) return this.failure ? alertBox(this.failure) : html`<span class="loading loading-spinner"></span>`;
     return html`${this.failure ? alertBox(this.failure) : ""}${this.view(this.data)}`;
   }
+}
+
+/** Go to a column's address in place of the one showing, so Back doesn't return to what's gone. */
+export function goTo(hash) {
+  history.replaceState(null, "", `#${hash}`);
+  window.dispatchEvent(new HashChangeEvent("hashchange"));
 }
 
 export const alertBox = (text) => (text ? html`<div role="alert" class="alert alert-error alert-soft my-3">${text}</div>` : "");
