@@ -23,3 +23,6 @@
 @media (prefers-reduced-motion: reduce) {
   .harness-column-in, .harness-column-out, .harness-going > * > section { animation: none; }
 }
+
+/* A menu's ⋯ button is a summary: no disclosure triangle. */
+summary::-webkit-details-marker { display: none; }

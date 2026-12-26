@@ -41,7 +41,8 @@ function levels(overview, [setName, agentId, sub, item]) {
   const agent = set?.agents.find((a) => a.id === agentId);
   if (!agent) return [];
   const base = `agents/${set.name}/${agent.id}`;
-  const columns = [{ hash: base, title: agent.name, width: "w-[36rem]", body: agentPanel(overview, set, agent, base, sub, item) }];
+  const menu = html`<harness-agent-menu .set=${set.name} .agent=${agent.id} .name=${agent.name} .base=${base}></harness-agent-menu>`;
+  const columns = [{ hash: base, title: agent.name, width: "w-[36rem]", menu, body: agentPanel(overview, set, agent, base, sub, item) }];
   switch (sub) {
     case "yaml":
       columns.push({ hash: `${base}/yaml`, title: `${agent.id}.yaml`, width: "w-[40rem]", body: yamlPanel(agent.yaml, `sets/${set.name}/agents/${agent.id}.yaml`) });
@@ -81,7 +82,6 @@ function notKept(keep) {
 function agentPanel(overview, set, agent, base, sub, open) {
   const policies = overview.policies.filter((p) => p.base || agent.policies.includes(p.id));
   return html`
-    <harness-run-now .set=${set.name} .agent=${agent.id} .base=${base}></harness-run-now>
     ${openers(
       opener("Runs", `${base}/runs`, sub === "runs", "Going on or just ended"),
       opener("Approvals", `${base}/approvals`, sub === "approvals", "Actions held for a person to decide"),

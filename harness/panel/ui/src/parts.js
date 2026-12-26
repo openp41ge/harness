@@ -91,7 +91,8 @@ export const column = (title, body, note = "", classes = "w-96") => html`
   </section>`;
 
 /**
- * A level's column: { hash, title, body, width }, width a class written out in full (Tailwind
+ * A level's column: { hash, title, body, width, menu }, width a class written out in full (Tailwind
+ * keeps only those), menu what its ⋯ menu holds, by its head's close button. (Tailwind
  * keeps only those), wide for a page. Closing it goes back to `back`, the address of the one before.
  */
 export const pageColumn = (level, back, going = false) => html`
@@ -99,6 +100,7 @@ export const pageColumn = (level, back, going = false) => html`
     aria-label=${level.title}>
     <div class="flex items-center gap-2 px-5 pt-4 pb-2">
       <h2 class="flex-1 truncate text-sm font-semibold">${level.title}</h2>
+      ${level.menu ?? ""}
       <a class="btn btn-xs btn-circle btn-ghost" href="#${back}" aria-label="Close" title="Close">✕</a>
     </div>
     <div class="flex-1 min-h-0 overflow-y-auto px-5 pb-8">${level.body}</div>
@@ -135,16 +137,35 @@ export const openers = (...rows) => html`<div class="flex flex-col gap-1 mt-2">$
 /** A labelled section of a page: its title, small and grey so what it says stands out (the user's choice, 2026-12-26). */
 export const field = (label, value) => html`<div class="text-xs font-semibold uppercase tracking-wide text-base-content/45 mt-5 mb-1">${label}</div><div class="text-sm">${value}</div>`;
 
-// Start an agent now, as its schedule would (the user's choice, 2026-12-26: for testing, or when a
-// missed run's catch-up window has passed). Nothing is typed: its job is in its instructions. The
-// run opens in the next column once it's started.
-class RunNow extends Light {
-  static properties = { set: {}, agent: {}, base: {}, error: { state: true }, busy: { state: true } };
+// An agent's ⋯ menu, in its column's head. Run now isn't a page's main action, so it isn't a bright
+// button (the user's choice, 2026-12-26): it's in the menu, and asks first in a dialog. It starts
+// the agent as its schedule would (for testing, or when a missed run's catch-up window has passed);
+// nothing is typed, its job being in its instructions. The run opens in the next column.
+class AgentMenu extends Light {
+  static properties = { set: {}, agent: {}, name: {}, base: {}, error: { state: true }, busy: { state: true } };
 
   constructor() {
     super();
     this.error = "";
     this.busy = false;
+    // A click anywhere else closes the menu.
+    this.onClick = (event) => { if (!this.contains(event.target)) this.querySelector("details")?.removeAttribute("open"); };
+  }
+
+  connectedCallback() {
+    super.connectedCallback();
+    document.addEventListener("click", this.onClick);
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    document.removeEventListener("click", this.onClick);
+  }
+
+  ask() {
+    this.querySelector("details")?.removeAttribute("open");
+    this.error = "";
+    this.querySelector("dialog")?.showModal();
   }
 
   async start() {
@@ -152,6 +173,7 @@ class RunNow extends Light {
     this.error = "";
     try {
       const { run } = await api(`/api/sets/${this.set}/agents/${this.agent}/run`, "POST");
+      this.querySelector("dialog")?.close();
       location.hash = `${this.base}/runs/${run.id}`;
       changed();
     } catch (caught) {
@@ -163,12 +185,29 @@ class RunNow extends Light {
 
   render() {
     return html`
-      <button class="btn btn-primary btn-sm w-full" type="button" ?disabled=${this.busy} @click=${() => this.start()}>
-        ${this.busy ? "Starting…" : "Run now"}</button>
-      ${alertBox(this.error)}`;
+      <details class="dropdown dropdown-end">
+        <summary class="btn btn-xs btn-circle btn-ghost list-none" aria-label="More" title="More">⋯</summary>
+        <ul class="menu dropdown-content z-20 mt-1 w-40 rounded-box border border-base-300 bg-base-200 p-1 shadow">
+          <li><button type="button" @click=${() => this.ask()}>Run now</button></li>
+        </ul>
+      </details>
+      <dialog class="modal" @close=${() => { this.error = ""; }}>
+        <div class="modal-box">
+          <h3 class="text-base font-semibold">Run ${this.name} now?</h3>
+          <p class="mt-2 text-sm text-base-content/70">It starts as its schedule would, with its instructions, its tools and its
+            policies. Its schedule carries on as before.</p>
+          ${alertBox(this.error)}
+          <div class="modal-action">
+            <form method="dialog"><button class="btn btn-sm btn-ghost" ?disabled=${this.busy}>Cancel</button></form>
+            <button class="btn btn-sm btn-primary" type="button" ?disabled=${this.busy} @click=${() => this.start()}>
+              ${this.busy ? "Starting…" : "Run now"}</button>
+          </div>
+        </div>
+        <form method="dialog" class="modal-backdrop"><button aria-label="Close">close</button></form>
+      </dialog>`;
   }
 }
-customElements.define("harness-run-now", RunNow);
+customElements.define("harness-agent-menu", AgentMenu);
 
 /** A heading among a column's rows. */
 export const group = (title) => html`<div class="px-3 pt-4 pb-1 text-xs font-semibold text-base-content/60">${title}</div>`;
@@ -193,6 +232,10 @@ export class ColumnPage extends Page {
     this.faded = false; // they have: the new ones come in
     this.onKey = (event) => {
       if (event.key !== "Escape" || !this.shown.length || event.target.closest?.("input, textarea")) return;
+      // Escape closes an open dialog or menu first, not the column under it.
+      if (document.querySelector("dialog[open]")) return;
+      const menu = document.querySelector("details.dropdown[open]");
+      if (menu) { menu.removeAttribute("open"); return; }
       location.hash = this.shown.length > 1 ? this.shown[this.shown.length - 2].hash : this.base();
     };
   }
