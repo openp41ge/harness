@@ -11,6 +11,7 @@ Everything else is passed to the manager, with a token only the panel holds.
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import hmac
 import ipaddress
@@ -125,7 +126,7 @@ def create_app(folder: Path, manager_url: str, token: str, client: httpx.AsyncCl
         response.set_cookie(COOKIE, session, max_age=SESSION_SECONDS, secure=True, httponly=True, samesite="strict", path="/")
 
     def address(request: Request) -> str:
-        return request.client.host if request.client else "unknown"
+        return caller(request.client.host, request.client.port) if request.client else "unknown"
 
     @app.middleware("http")
     async def headers(request: Request, call_next):
@@ -236,6 +237,45 @@ def create_app(folder: Path, manager_url: str, token: str, client: httpx.AsyncCl
     return app
 
 
+# Behind the edge relay (harness/relay.py), the panel has no way out: every connection reaches it
+# from the relay, which first says who connected (a PROXY protocol line). The panel's front reads
+# that and passes the rest to its own server on 127.0.0.1, remembering which of its connections is
+# whose, so wrong passwords are still slowed down by the caller's own address.
+CALLERS: dict[int, str] = {}
+
+
+def caller(host: str, port: int) -> str:
+    return CALLERS.get(port, host) if host == "127.0.0.1" else host
+
+
+async def front(listen_port: int, inner_port: int) -> asyncio.AbstractServer:
+    from harness.relay import join, parse_proxy_line
+
+    async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        try:
+            line = await asyncio.wait_for(reader.readline(), timeout=10)
+        except (asyncio.TimeoutError, ValueError, ConnectionError):
+            writer.close()
+            return
+        who = parse_proxy_line(line)
+        if who is None:
+            writer.close()
+            return
+        try:
+            inner = await asyncio.open_connection("127.0.0.1", inner_port)
+        except OSError:
+            writer.close()
+            return
+        port = inner[1].get_extra_info("sockname")[1]
+        CALLERS[port] = who
+        try:
+            await join((reader, writer), inner)
+        finally:
+            CALLERS.pop(port, None)
+
+    return await asyncio.start_server(handle, "0.0.0.0", listen_port)
+
+
 def main() -> None:
     import uvicorn
 
@@ -247,7 +287,17 @@ def main() -> None:
     hosts = [host.strip() for host in os.environ.get("PANEL_HOSTS", "localhost").split(",") if host.strip()]
     cert, key = make_certificate(folder, hosts)
     app = create_app(folder, os.environ.get("HARNESS_MANAGER_URL", "http://harness-manager:8100"), token)
-    uvicorn.run(app, host="0.0.0.0", port=8443, ssl_certfile=str(cert), ssl_keyfile=str(key), log_level="info", access_log=False)
+    if not os.environ.get("PANEL_BEHIND_RELAY"):
+        uvicorn.run(app, host="0.0.0.0", port=8443, ssl_certfile=str(cert), ssl_keyfile=str(key), log_level="info", access_log=False)
+        return
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=8444, ssl_certfile=str(cert), ssl_keyfile=str(key), log_level="info", access_log=False))
+
+    async def both() -> None:
+        outer = await front(8443, 8444)
+        async with outer:
+            await server.serve()
+
+    asyncio.run(both())
 
 
 if __name__ == "__main__":

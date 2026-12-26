@@ -152,6 +152,12 @@ name the same set.
 - `harness/launcher.py`: the fixed container templates. Configs never choose mounts, networks or
   privileges; a tool server's config can only say `egress: true`, which gives it a way out to the
   internet on a network of its own. Agents never have one.
+- `harness/relay.py`: the relays the manager and the panel reach out through. Neither has a way
+  out of its own, being only on internal networks: the manager reaches the agents' model server
+  through one relay to that one address (`HARNESS_MODEL_URL`'s host and port: over `http`, as a
+  relayed `https` address wouldn't match its certificate), and the panel is reached from the local
+  network through another, which tells it who connected so wrong passwords are still slowed down
+  by the caller's address. Images are pulled by Docker on the host, not the manager.
 - `harness/config.py`: policies, credential sets, tool servers and agents.
 - `harness/api.py`: the config API: sets applied as manifests, tokens per set, secrets.
   `harness/manifests.py`: manifests, and the config's files they map onto.

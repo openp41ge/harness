@@ -231,10 +231,9 @@ Where the build differs from the design above, for now:
 - **The manager holds the conversation**, not the agent's container, so the record can't be forged
   from inside it. The container only drives the loop; it matters once tools run code.
 - **Replies are flagged, not held**, since they only go to the panel.
-- **Not built yet:** agents' memory, limiting the manager's own way out (the manager and the
-  panel's published network can still reach the internet; agents can't, nor can tool servers but
-  those whose config allows it), a schedule's missed runs
-  while the manager is down, and the Anthropic adapter.
+- **Not built yet:** agents' memory and the Anthropic adapter. (Built since: the manager and the
+  panel have no way out, each behind a relay to the one address it needs, `harness/relay.py`, on
+  26 December; a schedule's missed runs made up within its `catch_up_window`, the same day.)
 
 ## The damage a miss can do
 

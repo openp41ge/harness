@@ -49,6 +49,15 @@ class Settings:
         # The harness assumes no model (the user's rule, 2026-12-24): the deployment names the one
         # model every agent runs on and its reviewer, and the manager won't start without them.
         self.model_url = env.get("HARNESS_MODEL_URL", "")
+        # The manager has no way out of its own: it reaches the agents' model server through a relay
+        # to that one address (harness/relay.py; deploy/compose.yaml), so the URL keeps its path and
+        # scheme and only its host and port become the relay's.
+        relay = env.get("HARNESS_MODEL_RELAY", "")
+        if relay and self.model_url:
+            from urllib.parse import urlsplit, urlunsplit
+
+            url = urlsplit(self.model_url)
+            self.model_url = urlunsplit((url.scheme, relay, url.path, url.query, url.fragment))
         self.model = env.get("HARNESS_MODEL", "")
         self.reviewer_url = env.get("HARNESS_REVIEWER_URL", "")
         self.reviewer_model = env.get("HARNESS_REVIEWER_MODEL", "")

@@ -9,13 +9,21 @@ networks:
     internal: true
     ipam:
       config: [{subnet: 172.30.250.0/24}]
-  panel-edge:     # the panel's published port (an internal network can't publish one)
+  panel-edge:     # the edge relay's published port (an internal network can't publish one)
     name: harness-panel-edge
   review:         # the manager and the reviewer model (made by deploy.sh, which connects the reviewer)
     name: harness-review
     external: true
-  models:         # the manager's way out to the agents' model server (HARNESS_MODEL_URL)
-    name: harness-models
+  model:          # the manager and the model relay only
+    name: harness-model
+    internal: true
+  out:            # the model relay's way to the agents' model server (HARNESS_MODEL_URL)
+    name: harness-out
+
+# The manager and the panel have no way out (the plan's item 3, built 2026-12-26): both are only on
+# internal networks. Each reaches the one place it needs through a relay to that one address
+# (harness/relay.py), which holds no secrets and reads nothing it passes: the manager the agents'
+# model server, the panel the local network. Images are pulled by Docker on the host, not the manager.
 
 x-sealed: &sealed
   image: harness:dev
@@ -43,6 +51,7 @@ services:
       HARNESS_API: /api
       HARNESS_STATE: /state
       HARNESS_MODEL_URL: ${HARNESS_MODEL_URL:?the agents' model server}
+      HARNESS_MODEL_RELAY: harness-model-relay:8000
       HARNESS_MODEL: ${HARNESS_MODEL:?the agents' model}
       HARNESS_REVIEWER_URL: ${HARNESS_REVIEWER_URL:?the reviewer's server}
       HARNESS_REVIEWER_MODEL: ${HARNESS_REVIEWER_MODEL:?the reviewer's model}
@@ -60,7 +69,15 @@ services:
     networks:
       panel: {ipv4_address: 172.30.250.10}
       review: {}
-      models: {}
+      model: {}
+
+  model-relay:
+    <<: *sealed
+    container_name: harness-model-relay
+    command: [python, -m, harness.relay, --listen, "0.0.0.0:8000", --to, "${HARNESS_MODEL_URL:?}"]
+    user: "${HARNESS_UID:?}:${HARNESS_UID:?}"
+    env_file: []
+    networks: [model, out]
 
   panel:
     <<: *sealed
@@ -71,8 +88,19 @@ services:
       PANEL_DIR: /panel
       PANEL_HOSTS: ${PANEL_HOSTS:?}
       HARNESS_MANAGER_URL: http://harness-manager:8100
+      PANEL_BEHIND_RELAY: "1"
     volumes:
       - ${HARNESS_HOME:?}/panel:/panel
+    networks:
+      panel: {ipv4_address: 172.30.250.20}
+
+  edge:
+    <<: *sealed
+    container_name: harness-edge
+    # Says who connected first, so the panel slows down wrong passwords by the caller's address.
+    command: [python, -m, harness.relay, --listen, "0.0.0.0:8443", --to, "172.30.250.20:8443", --proxy-protocol]
+    user: "${HARNESS_UID:?}:${HARNESS_UID:?}"
+    env_file: []
     ports:
       - "${PANEL_ADDRESS:?}:8443:8443"   # one address on the local network, never 0.0.0.0
     networks: [panel, panel-edge]

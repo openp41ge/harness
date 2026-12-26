@@ -51,6 +51,8 @@ if ! docker compose --env-file ../settings.env -f deploy/compose.yaml up -d --fo
   docker exec harness-manager python -m harness.drain --off 2>/dev/null || true
   exit 1
 fi
+# (The manager's old network, with a way out, from before it went behind a relay: gone once unused.)
+docker network rm harness-models >/dev/null 2>&1 || true
 REMOTE
 
 # The images businesses' tool servers run, built on the host from their own repos, at the commits
