@@ -86,6 +86,7 @@ class FakeTools:
     def __init__(self):
         self.calls = []
         self.recorded = []
+        self.reported = []
         self.record_fails_at = None  # the seq the recorder refuses, if any
 
     async def healthy(self, host, port, path, timeout_seconds):
@@ -106,9 +107,12 @@ class FakeTools:
     async def list_tools(self, host, port):
         schema = {"type": "object"}
         # `secret` isn't in the config, so it must never be offered.
-        return [{"name": name, "description": name, "schema": schema} for name in ("now", "save_note", "list_notes", "secret", "record")]
+        return [{"name": name, "description": name, "schema": schema} for name in ("now", "save_note", "list_notes", "secret", "record", "report")]
 
     async def call(self, host, port, name, arguments):
+        if name == "report":
+            self.reported.append(arguments)
+            return getattr(self, "report_says", ("Told.", False))
         if name == "record":
             if arguments["seq"] == self.record_fails_at:
                 return "The store is down.", True
@@ -186,6 +190,61 @@ async def test_a_stopped_run_goes_in_the_run_log(setup, tmp_path):
     [logged] = engine.runlog.runs()
     assert (logged["id"], logged["agent"], logged["trigger"], logged["status"], logged["model"]) == (meta["id"], "assistant", "by hand", "stopped", "example-model")
     assert logged["stopped"]["what"] == "tool_call" and logged["stopped"]["tool"] == "demo.save_note" and logged["stopped"]["policies"] == ["data-egress"]
+
+
+def with_report_tool(folder):
+    """The fixture's agent, with a report tool of its tool server's to tell (report_to)."""
+    tools = folder / "config" / "sets" / "demo" / "tools" / "demo.yaml"
+    tools.write_text(tools.read_text().replace("  record: record\n", "  record: record\n  report: report\n"))
+    agent = folder / "config" / "sets" / "demo" / "agents" / "assistant.yaml"
+    agent.write_text(agent.read_text() + "report_to: demo.report\n")
+
+
+async def test_a_stopped_run_is_reported_to_its_business(setup):
+    # Optional (the user's choice, 2026-12-26): told once, with who, what and when and what stopped
+    # it, never what it read or said; the report tool is never offered to the model.
+    with_report_tool(setup)
+    adapter = FakeAdapter([{"calls": [call("demo__save_note", '{"title": "bad", "text": "x"}')]}, {"content": "Saved."}])
+    engine, tools = engine_for(setup, adapter)
+    engine.panel_url = "https://harness.example.test:8443"
+    meta = await engine.start("demo", "assistant", "Save a note", "by hand")
+    run, _ = await finished(engine, meta)
+    assert run["status"] == "stopped"
+    [report] = tools.reported
+    assert (report["run"], report["set"], report["agent"], report["status"], report["trigger"]) == (meta["id"], "demo", "assistant", "stopped", "by hand")
+    assert report["stopped"]["tool"] == "demo.save_note" and report["stopped"]["policies"] == ["data-egress"]
+    assert report["link"] == f"https://harness.example.test:8443/#runs/demo/{meta['id']}" and report["error"] is None
+    assert set(report) == {"run", "set", "agent", "status", "trigger", "started", "finished", "stopped", "error", "link"}
+    assert "demo__report" not in [tool["function"]["name"] for tool in adapter.seen[0][1]]
+
+
+async def test_a_failed_run_is_reported_and_a_finished_one_isnt(setup):
+    with_report_tool(setup)
+    engine, tools = engine_for(setup, FakeAdapter([{"content": "All done."}]))
+    run, _ = await finished(engine, await engine.start("demo", "assistant", "Begin.", "test"))
+    assert run["status"] == "finished" and tools.reported == []
+    adapter = FakeAdapter([])
+    engine, tools = engine_for(setup, adapter)
+
+    async def down(*args, **kwargs):
+        raise RuntimeError("The model server is down.")
+    adapter.chat = down
+    run, _ = await finished(engine, await engine.start("demo", "assistant", "Begin.", "test"))
+    assert run["status"] == "failed", run
+    [report] = tools.reported
+    assert report["status"] == "failed" and report["error"] and report["link"] is None
+
+
+async def test_a_report_that_fails_changes_nothing_about_the_run(setup):
+    with_report_tool(setup)
+    adapter = FakeAdapter([{"calls": [call("demo__save_note", '{"title": "bad", "text": "x"}')]}])
+    engine, tools = engine_for(setup, adapter)
+    tools.report_says = ("No phone signal.", True)
+    meta = await engine.start("demo", "assistant", "Save a note", "by hand")
+    run, events = await finished(engine, meta)
+    # (Tried again a few times, as a record is, then left: the run's outcome stands.)
+    assert run["status"] == "stopped" and tools.reported and {r["run"] for r in tools.reported} == {meta["id"]}
+    assert events[-1]["type"] == "ended" and engine.tool_users == {}
 
 
 async def test_a_tool_server_stops_once_its_run_ends(setup):

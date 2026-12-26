@@ -1,3 +1,4 @@
+import dataclasses
 from pathlib import Path
 
 import pytest
@@ -112,6 +113,22 @@ def test_every_agent_names_a_record_tool_of_its_own():
         config.parse_agent(loaded.policies, set_, "a", {**base, "record_to": "demo.save_note"})
     with pytest.raises(ConfigError, match="record_to"):
         config.parse_agent(loaded.policies, set_, "a", {**base, "tools": [], "record_to": "demo.record"})
+
+
+def test_a_report_tool_is_optional_and_must_be_of_kind_report():
+    # Told when a run stops or fails, if the agent names one (the user's choice, 2026-12-26).
+    loaded = config.load(EXAMPLE, POLICIES)
+    set_ = loaded.sets["demo"]
+    base = {"instructions": "x", "tools": ["demo"], "record_to": "demo.record"}
+    assert config.parse_agent(loaded.policies, set_, "a", base).report_to == ""
+    with pytest.raises(ConfigError, match="kind report"):
+        config.parse_agent(loaded.policies, set_, "a", {**base, "report_to": "demo.record"})
+    with pytest.raises(ConfigError, match="report_to"):
+        config.parse_agent(loaded.policies, set_, "a", {**base, "report_to": "demo.nowhere"})
+    server = set_.tool_servers["demo"]
+    with_report = config.CredentialSet(set_.name, set_.description, set_.timezone, set_.details, set_.credentials,
+                                       {"demo": dataclasses.replace(server, tools={**server.tools, "tell": "report"})})
+    assert config.parse_agent(loaded.policies, with_report, "a", {**base, "report_to": "demo.tell"}).report_to == "demo.tell"
 
 
 def test_one_run_at_a_time_is_on_unless_an_agent_says_not():

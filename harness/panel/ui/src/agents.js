@@ -102,6 +102,7 @@ function agentPanel(overview, set, agent, base, sub, open) {
         : " · missed while the harness is down: waits for the next time"}</div>` : "None: it runs only when started by hand.")}
     ${row("Limits", `${agent.max_steps} steps a run; it ends once the agent answers.`)}
     ${row("Its record goes to", agent.record_to)}
+    ${row("A stopped or failed run is reported to", agent.report_to || "nothing (no report_to)")}
     ${row("Runs", agent.one_at_a_time ? "One at a time: another is refused while one is live." : "Several may run at once.")}
     ${row("Kept in its record", notKept(agent.keep))}
     ${agent.latest_only.length ? row("Only the newest result stays in its context", agent.latest_only.join(", ")) : ""}`;

@@ -866,6 +866,75 @@ cases:
         latest_only: [logs.read_entries]
         triggers:
           - schedule: {cron: "0 4 * * *"}
+  - name: "an optional report tool"
+    valid: true
+    manifests: |
+      apiVersion: harness.openp41ge.dev/v1
+      kind: Set
+      metadata: {name: shop}
+      spec:
+        description: An example shop.
+        timezone: Europe/London
+        credentials: [registry, logs-reader]
+      ---
+      apiVersion: harness.openp41ge.dev/v1
+      kind: ToolServer
+      metadata: {name: logs, set: shop}
+      spec:
+        image: registry.example.com/shop/logs@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        pull_secret: registry
+        tools: {read_entries: read, record: record, tell: report}
+        credentials: [logs-reader]
+        healthcheck: {path: /health}
+      ---
+      apiVersion: harness.openp41ge.dev/v1
+      kind: Agent
+      metadata: {name: nightly, set: shop}
+      spec:
+        instructions: Check last night's logs.
+        tools: [logs]
+        record_to: logs.record
+        report_to: logs.tell
+        policies: [openp41ge/reconnaissance]
+        keep: {tool_results: false}
+        latest_only: [logs.read_entries]
+        triggers:
+          - schedule: {cron: "0 4 * * *"}
+  - name: "report_to naming a record tool"
+    valid: false
+    rule: report-to
+    manifests: |
+      apiVersion: harness.openp41ge.dev/v1
+      kind: Set
+      metadata: {name: shop}
+      spec:
+        description: An example shop.
+        timezone: Europe/London
+        credentials: [registry, logs-reader]
+      ---
+      apiVersion: harness.openp41ge.dev/v1
+      kind: ToolServer
+      metadata: {name: logs, set: shop}
+      spec:
+        image: registry.example.com/shop/logs@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        pull_secret: registry
+        tools: {read_entries: read, record: record}
+        credentials: [logs-reader]
+        healthcheck: {path: /health}
+      ---
+      apiVersion: harness.openp41ge.dev/v1
+      kind: Agent
+      metadata: {name: nightly, set: shop}
+      spec:
+        instructions: Check last night's logs.
+        tools: [logs]
+        record_to: logs.record
+        report_to: logs.record
+        policies: [openp41ge/reconnaissance]
+        keep: {tool_results: false}
+        latest_only: [logs.read_entries]
+        triggers:
+          - schedule: {cron: "0 4 * * *"}
   - name: "record_to naming a read tool"
     valid: false
     rule: record-to

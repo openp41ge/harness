@@ -38,6 +38,7 @@ export const RULES = {
   'tool-server-unknown': "An agent names only its own set's tool servers.",
   'policy-unknown': "An agent names only policies the harness has: in the openp41ge namespace, the harness's own (a deployment's own namespaces aren't known here).",
   'record-to': 'record_to names a tool of kind record among the agent\'s tool servers.',
+  'report-to': 'report_to, if given, names a tool of kind report among the agent\'s tool servers.',
   'tool-ref': "keep.tool_results and latest_only name the agent's own tools, as server.tool.",
   cron: 'A schedule is five cron fields.',
   'trigger-twice': 'An agent gives triggers or schedule, not both.',
@@ -160,6 +161,7 @@ function checkSet(name, group) {
       return tools.includes(server) && servers.has(server) && Object.hasOwn(servers.get(server).tools, tool ?? '') ? servers.get(server).tools[tool] : null;
     };
     if (ref(s.record_to) !== 'record') say(m, 'record-to', `record_to names ${s.record_to}, which isn't a tool of kind record among its tool servers.`);
+    if (s.report_to != null && ref(s.report_to) !== 'report') say(m, 'report-to', `report_to names ${s.report_to}, which isn't a tool of kind report among its tool servers.`);
     for (const r of [...listOf(s.latest_only), ...listOf(s.keep?.tool_results)]) if (ref(r) === null) say(m, 'tool-ref', `${r} isn't one of its tools (server.tool).`);
     if (s.triggers && s.schedule) say(m, 'trigger-twice', 'Give triggers or schedule, not both.');
     for (const schedule of [s.schedule, ...listOf(s.triggers).map((t) => t.schedule)].filter(Boolean)) {

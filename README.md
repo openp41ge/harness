@@ -141,6 +141,16 @@ again, three times in all, with the same `seq`, so a record tool must keep a rep
 `seq` once (it may have taken the first and only its answer was lost). An event it still can't take
 stops the run, so no action happens unrecorded.
 
+An agent may also name a report tool of its set's (`report_to: server.tool`, whose kind is
+`report`; optional, the user's choice, 2026-12-26). When one of its runs stops or fails, the
+manager tells it once, as the run ends: `run`, `set`, `agent`, `status` (`stopped` or `failed`),
+`trigger`, `started`, `finished`, `stopped` (at what, which tool, which policies), `error` and a
+`link` to the run in the panel (`HARNESS_PANEL_URL`, if set). Never what the run read or said. It's
+the business that decides who hears and how (email, a chat, a phone); the harness knows nothing
+of its people or channels. A report is tried a few times, as a record is; one that still can't be
+made is logged, and changes nothing about the run. A run that fails before its tool servers are
+ready can't be reported, as the report tool is one of them; the panel and the run log still say.
+
 What it does keep of a run, once the run has ended, is its who, what and when, in a run log beside
 its state (`runs.jsonl`): the agent, what started it (by hand from the panel, its schedule, a
 catch-up or a restart), when it started and ended, how it ended, the model, its counts, and, if a

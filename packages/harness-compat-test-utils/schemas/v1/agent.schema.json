@@ -46,6 +46,11 @@
       "pattern": "^[a-z][a-z0-9-]{0,39}\\.[a-z][a-z0-9_]{0,39}$",
       "description": "server.tool: the record tool each event of its runs is handed to."
     },
+    "report_to": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,39}\\.[a-z][a-z0-9_]{0,39}$",
+      "description": "Optional. server.tool: a tool of kind report, told once when one of its runs stops or fails ({ run, set, agent, status, trigger, started, finished, stopped, error, link }), so the business can let its people know."
+    },
     "one_at_a_time": {
       "type": "boolean"
     },

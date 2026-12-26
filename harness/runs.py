@@ -78,6 +78,7 @@ class LiveRun:
     done: asyncio.Event = field(default_factory=asyncio.Event)
     container: str | None = None
     recorder: Any = None  # the way to its record tool (tools.Recorder), one connection a run
+    reporter: Any = None  # the way to its report tool, if it names one (report_to)
     recorded: int = 0
     record_failed: bool = False
     thoughts: list[str] = field(default_factory=list)  # the model's thinking, a step each, for the reviewer
@@ -183,6 +184,7 @@ class RunEngine:
         state: Any = None,
         egress: Any = None,
         runlog: Any = None,
+        panel_url: str = "",
     ):
         self.load_config = load_config
         self.memory = memory
@@ -197,6 +199,8 @@ class RunEngine:
         self.egress = egress
         # Who, what and when of each ended run, kept for days (harness/runlog.py), never what it said.
         self.runlog = runlog if runlog is not None else RunLog(None)
+        # The panel's address (HARNESS_PANEL_URL), for a report's link to the run; none if empty.
+        self.panel_url = panel_url.rstrip("/")
         self.egress_locks: dict[tuple[str, str], asyncio.Lock] = {}
         self.egress_seen: dict[tuple[str, str], set[int]] = {}
         # Tool servers in use, by (set, name): how many live runs (or records told) use each, and a
@@ -329,10 +333,13 @@ class RunEngine:
             except Exception as error:
                 raise RunError(f"Tool server {server_name} is healthy but didn't list its tools: {error}") from None
             for tool in listed:
-                if f"{server.name}.{tool['name']}" == live.agent.record_to and server.tools.get(tool["name"]) == "record":
+                kind = server.tools.get(tool["name"], "record")
+                if f"{server.name}.{tool['name']}" == live.agent.record_to and kind == "record":
                     live.recorder = self.tools.recorder(host, TOOL_PORT, tool["name"])
-                # Only the tools the config lists, with the kind it gives them; never a record tool.
-                elif server.tools.get(tool["name"], "record") != "record":
+                elif f"{server.name}.{tool['name']}" == live.agent.report_to and kind == "report":
+                    live.reporter = self.tools.recorder(host, TOOL_PORT, tool["name"])
+                # Only the tools the config lists, with the kind it gives them; never a record or report tool.
+                elif kind not in ("record", "report"):
                     schema = tool_schema(server, tool)
                     live.tools.append(schema)
                     live.tool_index[schema["function"]["name"]] = (server, tool["name"], server.tools[tool["name"]], host)
@@ -402,6 +409,7 @@ class RunEngine:
                 pass
             if live.recorder is not None:
                 await live.recorder.close()
+            await self._report(live)
             for used in live.tool_servers:
                 await self._release_tool_server(used)
             try:
@@ -410,6 +418,34 @@ class RunEngine:
                 log.exception("Run %s couldn't be added to the run log", run_id)
             self.state.run_ended(run_id)
             self.memory.ended(run_id)
+
+    async def _report(self, live: LiveRun) -> None:
+        """A run that stopped or failed, told to its agent's report tool, if it names one, so the
+        business can let its people know (the user's choice, 2026-12-26). Its who, what and when,
+        with what stopped it or the error, and a link to the run; never what it read or said. A
+        report that can't be made changes nothing about the run."""
+        meta = live.meta
+        if not live.agent.report_to or meta.get("status") not in ("stopped", "failed"):
+            if live.reporter is not None:
+                await live.reporter.close()
+            return
+        if live.reporter is None:
+            log.warning("Run %s %s before its report tool %s was ready, so it wasn't reported", meta["id"], meta.get("status"), live.agent.report_to)
+            return
+        link = f"{self.panel_url}/#runs/{live.set.name}/{meta['id']}" if self.panel_url else None
+        report = {
+            "run": meta["id"], "set": live.set.name, "agent": live.agent.id, "status": meta["status"],
+            "trigger": meta.get("trigger"), "started": meta.get("started"), "finished": meta.get("finished"),
+            "stopped": meta.get("stopped"), "error": (meta.get("error") or "")[:300] or None, "link": link,
+        }
+        try:
+            text, is_error = await live.reporter.send(report)
+            if is_error:
+                log.error("Run %s: its report tool %s answered with an error (%s)", meta["id"], live.agent.report_to, text[:200])
+        except Exception as error:
+            log.error("Run %s couldn't be reported to %s (%s)", meta["id"], live.agent.report_to, error)
+        finally:
+            await live.reporter.close()
 
     async def _watch_connect(self, live: LiveRun) -> None:
         await asyncio.sleep(self.connect_seconds)

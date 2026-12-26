@@ -44,10 +44,11 @@
           "write",
           "network",
           "exec",
-          "record"
+          "record",
+          "report"
         ]
       },
-      "description": "Each tool's name and kind. Only these are offered; a record tool is never offered to the model."
+      "description": "Each tool's name and kind. Only these are offered; a record or report tool is never offered to the model."
     },
     "credentials": {
       "type": [

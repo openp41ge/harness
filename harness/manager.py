@@ -84,6 +84,11 @@ class Settings:
             self.run_log_days = -1
         if self.run_log_days < 0:
             raise SystemExit("HARNESS_RUN_LOG_DAYS must be a whole number of days, 0 or more.")
+        # The panel's address as people reach it, for the link in a stopped or failed run's report
+        # (report_to); optional.
+        self.panel_url = env.get("HARNESS_PANEL_URL", "")
+        if self.panel_url and not self.panel_url.startswith("https://"):
+            raise SystemExit("HARNESS_PANEL_URL must be the panel's https:// address.")
 
 
 class DrainBody(BaseModel):
@@ -110,7 +115,7 @@ def create_app(settings: Settings, engine: RunEngine | None = None, client: http
                 Launcher(settings.image, settings.host_run_dir, settings.host_secrets_dir, settings.model), MCPTools(), settings.run_dir,
                 max_concurrent=settings.max_concurrent,
                 state=State(settings.state_dir), egress=Link(settings.egress_control),
-                runlog=RunLog(settings.state_dir, settings.run_log_days),
+                runlog=RunLog(settings.state_dir, settings.run_log_days), panel_url=settings.panel_url,
             )
             await asyncio.to_thread(state["engine"].clear_leftovers)
             # First, anything to catch up on: runs a restart cut off, runs held while it drained,
@@ -190,7 +195,7 @@ def create_app(settings: Settings, engine: RunEngine | None = None, client: http
                         {
                             "id": a.id, "name": a.name, "instructions": a.instructions, "tools": a.tools,
                             "policies": a.policies, "max_steps": a.max_steps,
-                            "keep": a.keep.as_dict(), "latest_only": a.latest_only, "record_to": a.record_to, "one_at_a_time": a.one_at_a_time,
+                            "keep": a.keep.as_dict(), "latest_only": a.latest_only, "record_to": a.record_to, "report_to": a.report_to, "one_at_a_time": a.one_at_a_time,
                             "schedule": {"cron": a.schedule.cron, "catch_up_window": a.schedule.catch_up_window} if a.schedule else None,
                             "yaml": text("sets", s.name, "agents", f"{a.id}.yaml"),
                         }

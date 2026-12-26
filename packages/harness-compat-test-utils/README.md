@@ -61,7 +61,7 @@ spec:
   gets it checked and completed as it's typed;
 - **what a schema can't say**: an agent names only its own set's tool servers, and policies
   namespaced as `<namespace>/<name>`, of which those in `openp41ge/` must be the harness's own (a
-  deployment's own namespaces are its to check); `record_to` names a tool of kind `record`; tool servers use only their set's
+  deployment's own namespaces are its to check); `record_to` names a tool of kind `record`, and `report_to`, if given, one of kind `report`; tool servers use only their set's
   credentials; an image with a pull secret is named by its digest; a schedule is five cron fields;
   one trigger an agent; a catch-up window is at most 7 days; each set comes with its Set.
 

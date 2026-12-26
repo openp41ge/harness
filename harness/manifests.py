@@ -28,7 +28,7 @@ FILES = {"Set": "set.yaml", "ToolServer": "tools/{name}.yaml", "Agent": "agents/
 SPEC_KEYS = {
     "Set": {"description", "timezone", "details", "credentials"},
     "ToolServer": {"image", "pull_secret", "command", "tools", "credentials", "env", "egress", "healthcheck"},
-    "Agent": {"name", "instructions", "tools", "policies", "record_to", "one_at_a_time", "keep", "latest_only",
+    "Agent": {"name", "instructions", "tools", "policies", "record_to", "report_to", "one_at_a_time", "keep", "latest_only",
               "max_steps", "triggers", "schedule"},
 }
 
