@@ -266,11 +266,14 @@ class Configs:
                     (Path(folder) / path).write_bytes(data)
             return configuration.load(Path(folder), self.policies_dir).sets[set_name]
 
-    def _logins(self, checked: configuration.CredentialSet) -> list[tuple[str, dict[str, str]]]:
-        """Each image to pull, with the registry login its pull secret holds."""
-        pulls = []
+    def _logins(self, checked: configuration.CredentialSet) -> list[tuple[str, dict[str, str] | None]]:
+        """Each image to pull (each named by its digest), with the registry login its pull secret
+        holds, or none for a public one (such as the demo's, demo/)."""
+        pulls: list[tuple[str, dict[str, str] | None]] = []
         for server in checked.tool_servers.values():
             if not server.pull_secret:
+                if configuration.DIGEST.match(server.image):
+                    pulls.append((server.image, None))
                 continue
             data = self.secrets.read(checked.name, server.pull_secret)
             if data is None:

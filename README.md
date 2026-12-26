@@ -169,7 +169,7 @@ name the same set.
 - `harness/submit.py`: the old submission of the whole config, kept until nothing uses it.
 - `harness/sources.py`: sets and tool server images kept in businesses' own repos, at pinned commits.
 - `harness/provider.py`: the model servers' API (OpenAI-compatible so far).
-- `harness/tools.py`: the MCP client for tool servers. `harness/toolservers/demo.py`: a demo one.
+- `harness/tools.py`: the MCP client for tool servers. The demo's tool server is `demo/toolserver`.
   A business's own tool servers are images of their own, kept with that business. Tool servers
   fetch and record only; they never call a model (the user's rule, 2026-12-24).
 - `harness/memory.py`: runs and approvals, held in memory only, briefly.
@@ -191,7 +191,10 @@ name the same set.
 - `terraform/`: a module for a tool server's Google Cloud account with only the narrow grants it
   needs (`terraform/README.md`). Each credential set's own root is kept with its deployment.
 - `policies/`: the policies, one file each, with examples both ways.
-- `examples/config/`: the config a new install starts from.
+- `demo/`: the demo, a business's config as it'd keep it in its own repo: a tool server whose image
+  CI publishes (`ghcr.io/openp41ge/harness-demo`), its manifests, and `push.sh`, which applies them
+  through the config API with the set's own token. `deploy/grant.sh` runs such a push from an
+  administrator's machine with a token made for it and revoked after. Nothing is installed by default.
 
 ## On the host
 

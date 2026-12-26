@@ -10,7 +10,7 @@ from harness.submit import submit
 
 ROOT = Path(__file__).resolve().parent.parent
 POLICIES = ROOT / "policies"
-EXAMPLE = ROOT / "examples" / "config"
+EXAMPLE = ROOT / "tests" / "fixtures" / "config"
 
 
 def tar_of(files: dict[str, str], extra=None) -> bytes:

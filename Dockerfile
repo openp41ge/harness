@@ -9,7 +9,7 @@ COPY harness/panel/ui/index.html ./
 COPY harness/panel/ui/src ./src
 RUN npm run build
 
-# One image for the manager, the panel, agents and the demo tool server; each runs a different module.
+# One image for the manager, the panel and agents; each runs a different module.
 FROM python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14
 RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
@@ -19,7 +19,8 @@ COPY harness ./harness
 COPY --from=ui /ui/dist ./harness/panel/static
 COPY policies ./policies
 COPY tests ./tests
-COPY examples ./examples
+# The demo's tool server, which the tests start (the demo itself is pushed as a business's config is: demo/).
+COPY demo/toolserver/server.py ./demo/toolserver/server.py
 # The compatibility package's schemas and shared cases, which the tests check the harness agrees with.
 COPY packages/harness-compat-test-utils/schemas ./packages/harness-compat-test-utils/schemas
 COPY packages/harness-compat-test-utils/cases ./packages/harness-compat-test-utils/cases

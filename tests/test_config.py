@@ -7,7 +7,7 @@ from harness.config import ConfigError
 
 ROOT = Path(__file__).resolve().parent.parent
 POLICIES = ROOT / "policies"
-EXAMPLE = ROOT / "examples" / "config"
+EXAMPLE = ROOT / "tests" / "fixtures" / "config"
 
 
 def test_example_config_and_policies_load():

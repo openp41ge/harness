@@ -1,5 +1,5 @@
 image: harness:dev
-command: [python, -m, harness.toolservers.demo]
+command: [python, /app/demo/toolserver/server.py]
 # Answers once it's ready: the manager waits for it before an agent starts its work.
 healthcheck: {path: /health}
 tools:

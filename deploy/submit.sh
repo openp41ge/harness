@@ -31,7 +31,8 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 if [ -n "${HARNESS_CONFIG_DIR:-}" ]; then
   config=$(cd "$(dirname "$settings")/$HARNESS_CONFIG_DIR" && pwd)
 elif [ -z "${HARNESS_SOURCES:-}" ]; then
-  config=$here/examples/config
+  echo "No sets of the deployment's own to apply (HARNESS_CONFIG_DIR, HARNESS_SOURCES)."
+  exit 0
 else
   config=-
 fi
@@ -74,6 +75,7 @@ manifest() { # <kind> <name> <set or empty> <file>
 
 failed=0
 for folder in "$config"/sets/*/; do
+  [ -d "$folder" ] || continue
   set_name=$(basename "$folder")
   out=$work/$set_name.yaml
   manifest Set "$set_name" "" "$folder/set.yaml" > "$out"

@@ -198,7 +198,7 @@ def test_removing_a_set_takes_its_secrets_and_tokens(harness, tmp_path):
 
 
 def test_todays_files_map_onto_manifests_and_back():
-    example = ROOT / "examples" / "config" / "sets" / "demo"
+    example = ROOT / "tests" / "fixtures" / "config" / "sets" / "demo"
     files = {p.relative_to(example).as_posix(): p.read_bytes() for p in example.rglob("*.yaml")}
     back = manifests.from_files("demo", files)
     again = manifests.to_files(manifests.parse(manifests.dump(back), "demo"))
@@ -228,3 +228,10 @@ def test_the_panel_passes_the_api_on_with_the_callers_token_and_slows_wrong_ones
     for _ in range(5):
         assert panel.get(f"{V1}/sets", headers={"authorization": "Bearer wrong"}).status_code == 401
     assert panel.get(f"{V1}/sets", headers={"authorization": "Bearer right"}).status_code == 429
+
+
+def test_a_public_image_named_by_its_digest_is_pulled_with_no_login(harness):
+    text = SHOP.replace("  pull_secret: registry\n", "")
+    answer = harness.client.put(f"{V1}/sets/shop", content=text, headers=harness.admin)
+    assert answer.status_code == 200, answer.text
+    assert harness.pulled == [(DIGEST, None)]

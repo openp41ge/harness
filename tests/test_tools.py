@@ -6,10 +6,14 @@ import os
 import socket
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
 from harness.tools import MCPTools
+
+# The demo's own tool server (demo/toolserver), as a business would write one.
+DEMO = Path(__file__).resolve().parent.parent / "demo" / "toolserver" / "server.py"
 
 
 @pytest.fixture
@@ -18,7 +22,7 @@ def demo_server():
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
     env = {**os.environ, "HOSTNAME": "localhost", "HARNESS_TOOL_PORT": str(port)}
-    process = subprocess.Popen([sys.executable, "-m", "harness.toolservers.demo"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    process = subprocess.Popen([sys.executable, str(DEMO)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     yield port
     process.terminate()
     process.wait(timeout=10)

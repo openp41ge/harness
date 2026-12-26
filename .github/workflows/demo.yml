@@ -1,0 +1,59 @@
+# The demo's tool server (demo/toolserver): built for Intel and Arm, checked against the demo's own
+# manifests with the compatibility package, and on master published to ghcr.io/openp41ge/harness-demo
+# as :latest, which demo/push.sh names by its digest. Published with this run's own token, so no
+# registry token is kept anywhere (the user's rule, 2026-12-25: nothing placed by hand).
+name: Demo
+
+on:
+  push:
+    branches: [master]
+    paths: ["demo/**", "packages/harness-compat-test-utils/**", ".github/workflows/demo.yml"]
+  pull_request:
+    paths: ["demo/**", "packages/harness-compat-test-utils/**", ".github/workflows/demo.yml"]
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/openp41ge/harness-demo
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - {runner: ubuntu-24.04, arch: amd64}
+          - {runner: ubuntu-24.04-arm, arch: arm64}
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - run: docker build -t "$IMAGE:sha-$GITHUB_SHA-${{ matrix.arch }}" demo/toolserver
+      - name: The image keeps the demo's manifests (the compatibility package's own check)
+        run: |
+          npm ci --prefix packages/harness-compat-test-utils --ignore-scripts --no-audit --no-fund
+          node packages/harness-compat-test-utils/bin/harness-compat.js manifests demo/manifests.yaml
+          node packages/harness-compat-test-utils/bin/harness-compat.js tool-server demo/manifests.yaml --name demo --image "$IMAGE:sha-$GITHUB_SHA-${{ matrix.arch }}"
+      - if: github.event_name == 'push'
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker push "$IMAGE:sha-$GITHUB_SHA-${{ matrix.arch }}"
+
+  publish:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker buildx imagetools create -t "$IMAGE:latest" -t "$IMAGE:sha-$GITHUB_SHA" \
+            "$IMAGE:sha-$GITHUB_SHA-amd64" "$IMAGE:sha-$GITHUB_SHA-arm64"
+          docker buildx imagetools inspect "$IMAGE:latest" | head -3

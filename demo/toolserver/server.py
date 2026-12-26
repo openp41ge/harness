@@ -1,5 +1,10 @@
-"""A demo tool server, for checking the whole path (agent, manager, reviewer, approval, tool
-server) without any credentials. Its notes live only in memory.
+"""The demo's tool server: a business's tool server, as small as one can be. It needs no credentials,
+and keeps its notes and records only in memory, so nothing it's given outlives it.
+
+It's an MCP server over streamable HTTP on port 8000 (HARNESS_TOOL_PORT), answering only requests
+addressed to its own container's name, as the manager sends them, with a healthcheck at /health
+and a record tool that keeps a repeated run and seq once: what the harness asks of every tool
+server (see packages/harness-compat-test-utils, which checks it). Copy it to start a business's own.
 """
 
 from __future__ import annotations

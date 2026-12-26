@@ -12,9 +12,9 @@ on:
   push:
     branches: [master]
     tags: ["harness-compat-test-utils-v*"]
-    paths: ["packages/harness-compat-test-utils/**", "harness/**", "policies/**", "tests/**", "requirements.lock", ".github/workflows/compat-package.yml"]
+    paths: ["packages/harness-compat-test-utils/**", "harness/**", "policies/**", "tests/**", "requirements.lock", "demo/**", ".github/workflows/compat-package.yml"]
   pull_request:
-    paths: ["packages/harness-compat-test-utils/**", "harness/**", "policies/**", "tests/**", "requirements.lock", ".github/workflows/compat-package.yml"]
+    paths: ["packages/harness-compat-test-utils/**", "harness/**", "policies/**", "tests/**", "requirements.lock", "demo/**", ".github/workflows/compat-package.yml"]
 
 permissions:
   contents: read

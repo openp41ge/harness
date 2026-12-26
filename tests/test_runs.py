@@ -107,7 +107,7 @@ class FakeTools:
 @pytest.fixture
 def setup():
     folder = Path(tempfile.mkdtemp(dir="/tmp"))  # short, for Unix socket paths
-    shutil.copytree(ROOT / "examples" / "config", folder / "config")
+    shutil.copytree(ROOT / "tests" / "fixtures" / "config", folder / "config")
     agent_file = folder / "config" / "sets" / "demo" / "agents" / "assistant.yaml"
     agent_file.write_text(agent_file.read_text().replace("max_steps: 8", "max_steps: 3"))
     (folder / "run").mkdir()

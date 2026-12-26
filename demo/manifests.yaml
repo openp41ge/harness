@@ -1,0 +1,46 @@
+# The demo: one business's config, as it'd keep it in its own repo and push to a harness through its
+# config API (demo/push.sh), with its set's own token. Its tool server's image is published by CI
+# (.github/workflows/demo.yml); push.sh names it by the digest it has when it's pushed.
+# yaml-language-server: $schema=https://openp41ge.dev/harness/schemas/v1/manifest.schema.json
+apiVersion: harness.openp41ge.dev/v1
+kind: Set
+metadata: {name: demo}
+spec:
+  description: The harness's demo, with no credentials, for trying the whole path out.
+  timezone: UTC
+  credentials: []
+  details:
+    network: none of its own.
+    allowed_hosts: none.
+---
+# yaml-language-server: $schema=https://openp41ge.dev/harness/schemas/v1/manifest.schema.json
+apiVersion: harness.openp41ge.dev/v1
+kind: ToolServer
+metadata: {name: demo, set: demo}
+spec:
+  image: ghcr.io/openp41ge/harness-demo:latest
+  # Answers once it's ready: the manager waits for it before an agent starts its work.
+  healthcheck: {path: /health}
+  tools:
+    now: read
+    save_note: write
+    list_notes: read
+    record: record
+---
+# yaml-language-server: $schema=https://openp41ge.dev/harness/schemas/v1/manifest.schema.json
+apiVersion: harness.openp41ge.dev/v1
+kind: Agent
+metadata: {name: assistant, set: demo}
+spec:
+  name: Demo assistant
+  instructions: |
+    You keep a short log for the harness's demo. Each time you're started, find the time, save a
+    note of it, and reply in one line with how many notes there are now.
+  tools: [demo]
+  # Where each run's record goes: the harness keeps none itself.
+  record_to: demo.record
+  policies: [reconnaissance]
+  max_steps: 8
+  triggers:
+    # Every six hours; made up once if the harness was down when it came due, within two hours.
+    - schedule: {cron: "0 */6 * * *", message: "Log the time.", catch_up_window: 2h}
