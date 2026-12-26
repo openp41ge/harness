@@ -158,7 +158,8 @@ name the same set.
 - `packages/harness-compat-test-utils/`: an npm package projects check their manifests and tool
   servers with before they reach a harness, with the manifests' JSON Schemas. Its shared cases
   (`cases/manifests.yaml`) are run against the harness's own checks too (`tests/test_compat_cases.py`),
-  so the two agree. Published from GitHub Actions on a `harness-compat-test-utils-v<version>` tag.
+  so the two agree. Staged on npm by GitHub Actions on a `harness-compat-test-utils-v<version>` tag,
+  and released once a maintainer approves it there with two-factor.
 - `harness/submit.py`: the old submission of the whole config, kept until nothing uses it.
 - `harness/sources.py`: sets and tool server images kept in businesses' own repos, at pinned commits.
 - `harness/provider.py`: the model servers' API (OpenAI-compatible so far).

@@ -1,7 +1,8 @@
 # Checking a project's config and tool servers before they reach a harness
 
 Written 25 December 2026. Built on 26 December (`packages/harness-compat-test-utils`), steps 1
-to 3 and 5; 1.0.0 published to npm on 26 December. As built:
+to 3 and 5; 1.0.0 published to npm on 26 December. From 1.1.0, Actions stages each version and a
+maintainer approves it on npm with two-factor (the user's choice, 2026-12-26: staged publishing). As built:
 
 - The tool server check starts the image sealed, its port published on the computer only, with its
   hostname `localhost` so a server that only answers requests to its own name answers the check's;

@@ -1,7 +1,10 @@
 # @openp41ge/harness-compat-test-utils: tested on every change to it or to the harness's checks,
-# and published to npm from a tag (harness-compat-test-utils-v<version>), with npm's trusted
+# and staged on npm from a tag (harness-compat-test-utils-v<version>), with npm's trusted
 # publishing: this workflow proves who it is to npm, so no npm token is kept anywhere (the user's
 # rule, 2026-12-25: nothing placed by hand), and each version says which commit it was built from.
+# A staged version goes live only once a maintainer approves it on npmjs.com (Staged Packages) or
+# with `npm stage approve <id>`, with two-factor (the user's choice, 2026-12-26): this workflow can
+# stage a version, never release one.
 # This repo is public, so its runs cost nothing (the user's point, 2026-12-25).
 name: Compatibility package
 
@@ -48,7 +51,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
-      id-token: write   # trusted publishing and provenance
+      id-token: write   # trusted publishing, and provenance
     defaults:
       run:
         working-directory: packages/harness-compat-test-utils
@@ -58,9 +61,11 @@ jobs:
         with:
           node-version: 22
           registry-url: https://registry.npmjs.org
-      # (Trusted publishing needs npm 11.5.1 or later.)
+      # (Staged publishing needs npm 11.15.0 or later.)
       - run: npm install -g npm@11
+      - run: test "$(printf '%s\n' 11.15.0 "$(npm --version)" | sort -V | head -1)" = 11.15.0
       - name: The tag names the package's version
         run: test "harness-compat-test-utils-v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: npm publish --provenance --access public
+      # (Provenance comes with trusted publishing, without --provenance.)
+      - run: npm stage publish --access public
