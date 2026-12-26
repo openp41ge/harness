@@ -22,11 +22,6 @@ class Agents extends ColumnPage {
   title() { return "Agents"; }
   base() { return "agents"; }
 
-  note(overview) {
-    return html`Every agent runs on <code>${overview.model}</code>, reviewed by <code>${overview.reviewer_model}</code>. Agents come
-      from the deployment's repo: shown here, never changed here.`;
-  }
-
   rows(overview) {
     const [setName, agentId] = this.path;
     return overview.sets.map((set) => html`
@@ -93,7 +88,7 @@ function agentPanel(overview, set, agent, base, sub) {
       ${opener("Set", `${base}/set`, sub === "set")}
     </div>
     ${row("Id", html`<code>${agent.id}</code> in <code>${set.name}</code>`)}
-    ${row("Model", html`<code>${overview.model}</code>, the deployment's, as every agent's`)}
+    ${row("Model", html`<code>${overview.model}</code>, reviewed by <code>${overview.reviewer_model}</code>: the deployment's, as every agent's`)}
     ${row("Instructions", block(agent.instructions))}
     ${row("Tool servers", agent.tools.length ? html`<div class="flex flex-col gap-1 mt-1">${agent.tools.map((name) => {
       const server = set.tool_servers.find((t) => t.name === name);
