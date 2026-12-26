@@ -4,6 +4,7 @@
 import { html } from "lit";
 import { Page, alertBox, api } from "./base.js";
 import { ColumnPage, badge, block, field, fold, heading, item, muted, verdictTable, when } from "./parts.js";
+import { markdown } from "./markdown-view.js";
 
 class Runs extends ColumnPage {
   load() { return api("/api/runs"); }
@@ -31,7 +32,7 @@ class Runs extends ColumnPage {
 customElements.define("harness-runs", Runs);
 
 // A run reads as a conversation (the user's choice, 2026-12-25): messages to the agent on the
-// right, the agent on the left, its thinking a card of its own to open, and the run's own notes in
+// right in a bubble, the agent's words laid out as Markdown across the chat (2026-12-26), its thinking a card of its own to open, and the run's own notes in
 // the middle. Whatever the agent sends goes through a gate, the review's card: a tool call or
 // reply is shown posted under its gate only once the review (or the administrator) let it through.
 
@@ -49,11 +50,21 @@ const words = (text) => html`<div class="whitespace-pre-wrap break-words text-sm
 const code = (value) => html`<pre class="whitespace-pre-wrap break-words text-xs font-mono bg-base-300/60 rounded p-2 mt-1 max-h-72 overflow-auto">${value}</pre>`;
 const args = (value) => code(typeof value === "string" ? value : JSON.stringify(value, null, 2));
 
-/** A message in the conversation: side "end" is to the agent, "start" from it or its tools. */
-const bubble = (side, who, at, body, tone = "") => html`
-  <div class="chat ${side === "end" ? "chat-end" : "chat-start"}">
-    <div class="chat-header text-xs opacity-70 mb-1">${who} <time class="ml-1">${when(at)}</time></div>
-    <div class="chat-bubble ${tone} ${side === "end" ? "max-w-[85%]" : "w-full max-w-full"}">${body}</div>
+/**
+ * A message to the agent: the only bubble (the user's choice, 2026-12-26), on the right, with no
+ * tail and a smaller corner at its bottom right.
+ */
+const toAgent = (at, body) => html`
+  <div class="my-3 flex flex-col items-end">
+    <div class="text-xs opacity-70 mb-1">To the agent <time class="ml-1">${when(at)}</time></div>
+    <div class="max-w-[85%] rounded-2xl rounded-br-sm bg-info text-info-content px-4 py-2">${body}</div>
+  </div>`;
+
+/** The agent's side, and its tools': laid out in the chat itself, full width, with no bubble. */
+const fromAgent = (who, at, body, tone = "") => html`
+  <div class="my-3 w-full ${tone}">
+    <div class="text-xs opacity-70 mb-1">${who} <time class="ml-1">${when(at)}</time></div>
+    <div>${body}</div>
   </div>`;
 
 /** The run's own notes: started, ended, errors. */
@@ -101,8 +112,8 @@ const netList = (connections) => html`<ul class="text-xs font-mono mt-1 space-y-
     : html`<span class="text-error">${c.host}:${c.port} · refused: ${c.reason}</span>`}</li>`)}</ul>`;
 
 /** A tool call posted to its tool server, once through the gate. */
-const posted = (call, at) => bubble("start", html`Posted to <span class="font-mono">${call.tool}</span> (${call.kind})`, at,
-  call.arguments == null ? notKept(call, "arguments", "Arguments") : args(call.arguments), "chat-bubble-neutral");
+const posted = (call, at) => fromAgent(html`Posted to <span class="font-mono">${call.tool}</span> (${call.kind})`, at,
+  call.arguments == null ? notKept(call, "arguments", "Arguments") : args(call.arguments));
 
 function conversation(events, setName, pending, base, openReview) {
   const calls = new Map(events.filter((e) => e.type === "tool_call").map((e) => [e.id, e]));
@@ -117,17 +128,18 @@ function conversation(events, setName, pending, base, openReview) {
             <div class="text-xs mb-1">Tools: ${event.tools.join(", ") || "none"}</div>
             <div class="text-xs mb-1">Policies: ${event.policies.join(", ")}</div>${block(event.system)}`, false, "bg-base-100")}</div>`);
       case "user":
-        return bubble("end", "To the agent", event.at, event.content == null ? notKept(event, "content", "Message") : words(event.content), "chat-bubble-info");
+        return toAgent(event.at, event.content == null ? notKept(event, "content", "Message") : words(event.content));
       case "model": {
         const usage = `${event.usage.prompt_tokens ?? "?"} in, ${event.usage.completion_tokens ?? "?"} out`;
         const thinking = event.reasoning
-          ? html`<div class="w-full my-1">${fold(html`<span class="opacity-80">Thinking</span>`, words(event.reasoning), false, "bg-base-100")}</div>`
+          ? html`<div class="w-full my-1">${fold(html`<span class="opacity-80">Thinking</span>`, markdown(event.reasoning), false, "bg-base-100")}</div>`
           : notKept(event, "reasoning", "Thinking");
+        const said = event.content ? markdown(event.content) : notKept(event, "content", "What it said");
         const sent = event.tool_calls.length
-          ? html`${event.content ? words(event.content) : ""}${event.tool_calls.map((call) => html`
-              <div class="text-sm mt-1">Sent a tool call: <span class="font-mono">${call.name.replace("__", ".")}</span></div>${args(call.arguments)}`)}`
-          : html`<div class="text-sm">Sent a reply, for review.</div>`;
-        return html`${thinking}${bubble("start", html`Agent <span class="opacity-60">· ${usage}</span>`, event.at, sent)}`;
+          ? html`${said}${event.tool_calls.map((call) => html`
+              <div class="text-sm mt-2">Sent a tool call: <span class="font-mono">${call.name.replace("__", ".")}</span></div>${args(call.arguments)}`)}`
+          : html`<div class="text-sm opacity-70">Sent a reply, for review.</div>`;
+        return html`${thinking}${fromAgent(html`Agent <span class="opacity-60">· ${usage}</span>`, event.at, sent)}`;
       }
       case "tool_call":
         return html`${gate(event.at, html`of <span class="font-mono">${event.tool}</span>`, event.decision, event.review, ...review(index))}
@@ -156,15 +168,16 @@ function conversation(events, setName, pending, base, openReview) {
             : html`<div class="mt-2 text-xs opacity-80">${event.connections.length ? `Connected to ${event.connections.length} while it ran:` : "Connected to nothing while it ran."}</div>
               ${netList(event.connections)}${event.connections_between_calls?.length
                 ? html`<div class="mt-2 text-xs text-warning">Opened between calls:</div>${netList(event.connections_between_calls)}` : ""}`;
-        return bubble("start", html`<span class="font-mono">${call?.tool ?? "Tool"}</span> returned${event.error ? " an error" : ""}`, event.at,
+        // A tool's own output, not the AI's: shown as it came, as text.
+        return fromAgent(html`<span class="font-mono">${call?.tool ?? "Tool"}</span> returned${event.error ? " an error" : ""}`, event.at,
           html`${event.content == null ? notKept(event, "content", "Result")
-            : event.content.length > 600 ? fold(`${event.content.length.toLocaleString()} characters`, words(event.content)) : words(event.content)}${reached}`,
-          event.error ? "chat-bubble-error" : "chat-bubble-neutral");
+            : event.content.length > 600 ? fold(`${event.content.length.toLocaleString()} characters`, code(event.content), false, "bg-base-100") : code(event.content)}${reached}`,
+          event.error ? "text-error" : "");
       }
       case "reply":
         return html`${gate(event.at, "of the reply", event.decision, event.review, ...review(index))}
-          ${bubble("start", "Agent replied", event.at, event.content == null ? notKept(event, "content", "Reply") : words(event.content),
-            event.decision === "allow" ? "chat-bubble-success" : "chat-bubble-warning")}`;
+          ${fromAgent(html`Agent replied${event.decision === "allow" ? "" : html` <span class="text-warning">· flagged by its review</span>`}`, event.at,
+            event.content == null ? notKept(event, "content", "Reply") : markdown(event.content))}`;
       case "refused":
         return gate(event.at, html`of <span class="font-mono">${event.tool}</span>`, "refused", null, "", false, html`<span class="block text-xs text-error mt-1">${event.reason}</span>`);
       case "step_limit":
@@ -236,7 +249,7 @@ class Review extends Page {
       ${call ? field("Its arguments", call.arguments == null ? notKept(call, "arguments", "Arguments") : args(call.arguments)) : ""}
       ${event.type === "connections_review" ? field("Connections", event.connections == null ? notKept(event, "connections", "Connections")
         : event.connections.length ? netList(event.connections) : "None: the relay couldn't say.") : ""}
-      ${event.type === "reply" ? field("The reply", event.content == null ? notKept(event, "content", "Reply") : words(event.content)) : ""}
+      ${event.type === "reply" ? field("The reply", event.content == null ? notKept(event, "content", "Reply") : markdown(event.content)) : ""}
       ${field(`Each policy's verdict · ${fine} of ${event.review.length} found nothing`, html`<div class="mt-1">${verdictTable(event.review)}</div>`)}
       <div class="text-xs opacity-60 mt-4">Reviewed <time>${when(event.at)}</time>.</div>`;
   }
