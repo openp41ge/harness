@@ -3,6 +3,7 @@
 // model chose.
 import { html } from "lit";
 import { blocks } from "./markdown.js";
+import { codeLines } from "./code-lines.js";
 
 const spans = (pieces) => pieces.map((piece) => {
   switch (piece.type) {
@@ -21,7 +22,7 @@ const sizes = ["", "text-lg font-semibold mt-4 mb-2", "text-base font-semibold m
 function block(b) {
   switch (b.type) {
     case "heading": return html`<div class=${sizes[b.level]} role="heading" aria-level=${b.level}>${spans(b.content)}</div>`;
-    case "code": return html`<pre class="whitespace-pre text-xs font-mono bg-base-300 border border-base-content/15 rounded-box p-3 my-2 max-h-96 overflow-auto">${b.text}</pre>`;
+    case "code": return html`<pre class="text-xs font-mono bg-base-300 border border-base-content/15 rounded-box p-3 my-2 max-h-96 overflow-y-auto">${codeLines(b.text)}</pre>`;
     case "rule": return html`<hr class="my-3 border-base-300">`;
     case "quote": return html`<blockquote class="border-l-2 border-base-content/30 pl-3 my-2 opacity-80">${b.blocks.map(block)}</blockquote>`;
     case "list": return b.ordered

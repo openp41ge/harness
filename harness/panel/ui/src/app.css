@@ -26,3 +26,7 @@
 
 /* A menu's ⋯ button is a summary: no disclosure triangle. */
 summary::-webkit-details-marker { display: none; }
+
+/* A line of code wrapped to fit its box: its wrapped parts start two characters in (code-lines.js). */
+.harness-line { white-space: pre-wrap; overflow-wrap: anywhere; padding-left: 2ch; text-indent: -2ch; }
+.harness-line:empty::before { content: " "; }

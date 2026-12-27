@@ -2,6 +2,7 @@
 import { html } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import { Light, Page, alertBox, api, changed } from "./base.js";
+import { codeLines } from "./code-lines.js";
 
 export const when = (iso) => (iso ? new Date(iso).toLocaleString() : "");
 
@@ -20,7 +21,7 @@ export const runBadges = (run) => html`<span class="flex shrink-0 items-center g
 
 export const heading = (text, ...after) => html`<div class="flex flex-wrap items-center gap-3 mb-4"><h1 class="text-2xl font-bold">${text}</h1>${after}</div>`;
 export const muted = (text) => html`<p class="text-sm text-base-content/60">${text}</p>`;
-export const block = (text) => html`<pre class="whitespace-pre bg-base-300 border border-base-content/15 rounded-box p-3 my-2 text-xs font-mono max-h-96 overflow-auto">${text}</pre>`;
+export const block = (text) => html`<pre class="bg-base-300 border border-base-content/15 rounded-box p-3 my-2 text-xs font-mono max-h-96 overflow-y-auto">${codeLines(text)}</pre>`;
 
 export const fold = (title, body, open = false, tone = "bg-base-200") => html`
   <details class="collapse collapse-arrow ${tone} rounded-box my-2" ?open=${open}>
