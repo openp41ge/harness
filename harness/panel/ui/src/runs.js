@@ -1,6 +1,7 @@
 // The runs going on, and those ended in the last few minutes, in a column; one opens in the next
 // column as a conversation (#runs/<set>/<run>). The harness keeps nothing of them after that (the user's
 // rule, 2026-12-24): each agent's record goes to its business (record_to).
+import { waitingOn } from "./waiting.js";
 import { html } from "lit";
 import { Page, alertBox, api } from "./base.js";
 import { ColumnPage, badge, block, field, fold, group, heading, item, muted, runBadges, verdictTable, when } from "./parts.js";
@@ -133,6 +134,9 @@ const netList = (connections) => html`<ul class="text-xs font-mono mt-1 space-y-
 const posted = (call, at) => fromAgent(html`Posted to <span class="font-mono">${call.tool}</span> (${call.kind})`, at,
   call.arguments == null ? notKept(call, "arguments", "Arguments") : args(call.arguments));
 
+const working = (what) => html`<div role="status" class="flex items-center gap-2 my-3 text-xs text-base-content/70">
+  <span class="loading loading-dots loading-sm"></span><span>${what}…</span></div>`;
+
 function conversation(events, base, openReview) {
   const calls = new Map(events.filter((e) => e.type === "tool_call").map((e) => [e.id, e]));
   const review = (index) => (base ? [`${base}/review/${index}`, String(index) === openReview] : ["", false]);
@@ -239,6 +243,7 @@ class Run extends Page {
       ${run.stopped ? html`<div role="alert" class="alert alert-error alert-soft my-3 text-sm">${stopSays(run.stopped)} Look for the red card below.</div>` : ""}
       <div class="my-4 rounded-box border border-base-300 bg-base-200 px-4 py-3">
         ${conversation(events, this.base, this.review)}
+        ${this.data?.live && !["finished", "failed", "stopped"].includes(run.status) ? working(waitingOn(events)) : ""}
       </div>`;
   }
 }
