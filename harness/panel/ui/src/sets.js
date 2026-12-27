@@ -5,6 +5,7 @@
 import { html } from "lit";
 import { Light, alertBox, api, changed } from "./base.js";
 import { ColumnPage, field, item, muted, table, when } from "./parts.js";
+import { DEFAULT_DAYS, LIFETIMES, expirySays } from "./expiry.js";
 
 class Sets extends ColumnPage {
   get open() { return this.path[0] ?? ""; }
@@ -89,7 +90,7 @@ class SetTokens extends Light {
     event.preventDefault();
     this.busy = true;
     try {
-      this.made = await api(`/api/sets/${this.set}/tokens`, "POST", { label: event.target.label.value });
+      this.made = await api(`/api/sets/${this.set}/tokens`, "POST", { label: event.target.label.value, days: Number(event.target.days.value) });
       this.copied = false;
       this.error = "";
       event.target.reset();
@@ -127,8 +128,8 @@ class SetTokens extends Light {
 
   shown() {
     return html`<div role="alert" class="flex flex-col gap-2 rounded-box border border-warning/40 bg-warning/10 p-3 my-3 text-sm">
-      <div class="text-warning">New token for ${this.set}${this.made.label ? ` (${this.made.label})` : ""}. Copy it now: it's shown only this once, as the
-        harness keeps only its hash.</div>
+      <div class="text-warning">New token for ${this.set}${this.made.label ? ` (${this.made.label})` : ""}, until ${when(this.made.expires * 1000)}.
+        Copy it now: it's shown only this once, as the harness keeps only its hash.</div>
       <pre class="whitespace-pre-wrap break-all bg-base-300 border border-base-content/15 rounded p-2 text-xs font-mono select-all">${this.made.token}</pre>
       <div class="flex gap-2">
         <button class="btn btn-sm" type="button" @click=${() => this.copy()}>${this.copied ? "Copied" : "Copy"}</button>
@@ -147,12 +148,16 @@ class SetTokens extends Light {
       ${field("New token", html`<form class="flex gap-2" @submit=${(e) => this.issue(e)}>
         <input class="input input-sm flex-1" name="label" maxlength="60" placeholder="What it's for (optional), such as its push"
           aria-label="What the token is for">
+        <select class="select select-sm w-auto" name="days" aria-label="How long it lasts">
+          ${LIFETIMES.map(([days, label]) => html`<option value=${days} ?selected=${days === DEFAULT_DAYS}>${label}</option>`)}
+        </select>
         <button class="btn btn-sm btn-primary" type="submit" ?disabled=${this.busy}>Make token</button>
       </form>`)}
-      ${field("Tokens", tokens.length ? table(["Token", "For", "Made", ""], tokens.map((t) => html`<tr>
+      ${field("Tokens", tokens.length ? table(["Token", "For", "Made", "Expires", ""], tokens.map((t) => html`<tr>
         <td class="font-mono">${t.id}</td>
         <td>${t.label || html`<span class="text-base-content/50">not said</span>`}</td>
         <td class="whitespace-nowrap">${when(t.made * 1000)}</td>
+        <td class="whitespace-nowrap ${t.expired ? "text-error" : ""}" title=${when(t.expires * 1000)}>${expirySays(t.expires)}</td>
         <td class="text-right whitespace-nowrap">${this.confirming === t.id
           ? html`<button class="btn btn-xs btn-error" type="button" ?disabled=${this.busy} @click=${() => this.revoke(t.id)}>Revoke ${t.id}</button>
               <button class="btn btn-xs btn-ghost" type="button" @click=${() => { this.confirming = ""; }}>Keep</button>`

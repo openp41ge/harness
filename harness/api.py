@@ -87,9 +87,23 @@ class Caller:
         return (self.id or "admin") if self.admin else f"token {self.id}"
 
 
+# How long a set's token lasts: chosen as it's made, up to a year, as GitLab's access tokens (the
+# user's choice, 2026-12-27); 30 days unless said. A token kept from before tokens expired lasts a year
+# from when it was made.
+DAY = 86400
+TOKEN_DAYS = 30
+MAX_TOKEN_SECONDS = 365 * DAY
+# An expired token is listed for a week after, so it's seen to have gone, then forgotten.
+EXPIRED_SHOWN = 7 * DAY
+
+
+def expires(kept: dict[str, Any]) -> int:
+    return int(kept.get("expires") or kept["made"] + MAX_TOKEN_SECONDS)
+
+
 class Tokens:
     """The admin token (`admin-token`, in the clear, as the manager's own is) and sets' tokens'
-    hashes (`tokens.json`), in a folder only the harness's user can read."""
+    hashes (`tokens.json`), in a folder only the harness's user can read. A set's token expires."""
 
     def __init__(self, folder: Path):
         self.folder = folder
@@ -119,24 +133,39 @@ class Tokens:
             return None
         kept = self._sets().get(match.group(1))
         if kept and hmac.compare_digest(_hash(given), kept["hash"]):
+            if time.time() >= expires(kept):
+                return None  # (refused as a wrong one is, slowed down the same)
             return Caller(admin=False, set=kept["set"], id=match.group(1))
         return None
 
-    def issue(self, set_name: str, label: str = "") -> tuple[str, str]:
+    def _forget_expired(self, kept: dict[str, dict[str, Any]]) -> None:
+        now = time.time()
+        for token_id in [i for i, t in kept.items() if now >= expires(t) + EXPIRED_SHOWN]:
+            del kept[token_id]
+
+    def issue(self, set_name: str, label: str = "", seconds: int = TOKEN_DAYS * DAY) -> tuple[str, str, int]:
+        """A new token for the set, lasting `seconds` (a minute to a year). Says its id, the token
+        (shown once: only its hash is kept) and when it expires."""
+        if not 60 <= seconds <= MAX_TOKEN_SECONDS:
+            raise ValueError("A token lasts from a minute to a year.")
         with self.lock:
             kept = self._sets()
+            self._forget_expired(kept)
             token_id = random.token_hex(4)
             while token_id in kept:
                 token_id = random.token_hex(4)
             token = f"hst_{token_id}_{random.token_urlsafe(32)}"
-            kept[token_id] = {"set": set_name, "hash": _hash(token), "made": int(time.time())}
+            made = int(time.time())
+            kept[token_id] = {"set": set_name, "hash": _hash(token), "made": made, "expires": made + seconds}
             if label:
                 kept[token_id]["label"] = label
             _private(self.folder / "tokens.json", json.dumps(kept, indent=1))
-        return token_id, token
+        return token_id, token, made + seconds
 
     def list(self, set_name: str) -> list[dict[str, Any]]:
-        return [{"id": i, "made": t["made"], "label": t.get("label", "")} for i, t in sorted(self._sets().items()) if t["set"] == set_name]
+        now = time.time()
+        return [{"id": i, "made": t["made"], "expires": expires(t), "expired": now >= expires(t), "label": t.get("label", "")}
+                for i, t in sorted(self._sets().items()) if t["set"] == set_name and now < expires(t) + EXPIRED_SHOWN]
 
     def revoke(self, set_name: str, token_id: str | None = None) -> int:
         """Revokes one of the set's tokens, or all of them. Says how many."""
@@ -406,6 +435,15 @@ class NewSet(BaseModel):
 class NewToken(BaseModel):
     # Where it's kept or what uses it, so it can be told apart when revoking.
     label: str = Field(default="", max_length=60)
+    # How long it lasts: days, up to a year (30 unless said), or hours instead, for a token made for
+    # one push (deploy/grant.sh).
+    days: int | None = Field(default=None, ge=1, le=365)
+    hours: int | None = Field(default=None, ge=1, le=24)
+
+    def seconds(self) -> int:
+        if self.days is not None and self.hours is not None:
+            raise HTTPException(422, "Say days or hours, not both.")
+        return self.hours * 3600 if self.hours is not None else (self.days or TOKEN_DAYS) * DAY
 
 
 # The panel acts as the admin for sets and their tokens (the user's choice, 2026-12-27).
@@ -438,9 +476,9 @@ def panel_router(tokens: Tokens, configs: Configs, authorised: Callable[..., Non
     @panel.post("/sets/{set_name}/tokens", status_code=201)
     def issue(set_name: str, body: NewToken) -> dict[str, Any]:
         known(set_name)
-        token_id, token = tokens.issue(set_name, body.label.strip())
-        log.info("Issued token %s for set %s (panel).", token_id, set_name)
-        return {"id": token_id, "token": token, "label": body.label.strip()}
+        token_id, token, until = tokens.issue(set_name, body.label.strip(), body.seconds())
+        log.info("Issued token %s for set %s (panel), until %s.", token_id, set_name, until)
+        return {"id": token_id, "token": token, "label": body.label.strip(), "expires": until}
 
     @panel.post("/sets/{set_name}/tokens/{token_id}/revoke")
     def revoke(set_name: str, token_id: str) -> dict[str, Any]:
@@ -556,11 +594,12 @@ def router(tokens: Tokens, secrets: Secrets, configs: Configs, removing: Callabl
         return {"tokens": tokens.list(set_name)}
 
     @api.post("/sets/{set_name}/tokens", status_code=201)
-    def issue_token(set_name: str, who: Caller = Depends(admin)) -> dict[str, Any]:
+    def issue_token(set_name: str, body: NewToken | None = None, who: Caller = Depends(admin)) -> dict[str, Any]:
         of(set_name, who)
-        token_id, token = tokens.issue(set_name)
-        log.info("Issued token %s for set %s.", token_id, set_name)
-        return {"id": token_id, "token": token, "note": "Shown once: only its hash is kept."}
+        body = body or NewToken()
+        token_id, token, until = tokens.issue(set_name, body.label.strip(), body.seconds())
+        log.info("Issued token %s for set %s, until %s.", token_id, set_name, until)
+        return {"id": token_id, "token": token, "expires": until, "note": "Shown once: only its hash is kept."}
 
     @api.delete("/sets/{set_name}/tokens/{token_id}")
     def revoke_token(set_name: str, token_id: str, who: Caller = Depends(admin)) -> dict[str, Any]:

@@ -74,7 +74,7 @@ and is kept as that file. An agent's `triggers` are its schedule, one for now.
 | `GET /sets/{set}/secrets` | its token | Each credential's name, whether it's set and since when. |
 | `DELETE /sets/{set}/secrets/{name}` | its token | Removes one. |
 | `POST /sets` `{"name"}`, `DELETE /sets/{set}` | admin | Makes or removes a set: removing one stops its tool servers and takes its secrets and tokens. |
-| `POST /sets/{set}/tokens`, `GET` it, `DELETE .../tokens/{id}` | admin | Issues a set's token, shown once (only its hash is kept), lists or revokes them. |
+| `POST /sets/{set}/tokens` `{"label", "days"}` or `{"hours"}`, `GET` it, `DELETE .../tokens/{id}` | admin | Issues a set's token, shown once (only its hash is kept), lasting `days` (up to 365, 30 unless said) or `hours` (up to 24); lists or revokes them. |
 | `GET /policies`, `GET /policies/{namespace}/{name}` | any | The reviewer's policies, and one's Markdown. |
 | `PUT /policies/{namespace}/{name}` (`?dryRun`), `DELETE` it | admin | Adds or changes a policy, or removes one no agent names. |
 
@@ -116,8 +116,10 @@ tokens are slowed down, as wrong passwords are, and every change is logged witho
 
 The panel's Sets section lists the sets, makes new ones, and makes and revokes a set's tokens (the
 user's choice, 2026-12-27), each with a note of what it's for. A token is shown once, as it's made,
-as other systems do: only its hash is kept. For a push run from the deployment's own computer,
-`deploy/grant.sh` makes a token for that one push and revokes it after, so nothing is kept at all
+as other systems do: only its hash is kept. Each expires, after the time chosen as it's made, up to a
+year, as GitLab's access tokens (30 days unless said; the user's choice, 2026-12-27); an expired one
+is refused as a wrong one is, and listed as expired for a week. For a push run from the deployment's own computer,
+`deploy/grant.sh` makes a token for that one push, lasting an hour, and revokes it after, so nothing is kept at all
 (the demo goes up so on each deploy).
 
 ### Runs come from triggers

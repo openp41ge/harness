@@ -172,6 +172,45 @@ def test_tokens_are_kept_as_hashes_and_can_be_revoked(harness, tmp_path):
     assert harness.client.get(f"{V1}/sets", headers=token).status_code == 401
 
 
+def test_a_sets_token_expires(harness, tmp_path, monkeypatch):
+    # Chosen as it's made, up to a year, as GitLab's (the user's choice, 2026-12-27); 30 days unless said.
+    import time as clock
+
+    answer = harness.client.post(f"{V1}/sets/shop/tokens", json={"label": "its push", "days": 90}, headers=harness.admin).json()
+    assert 90 * api.DAY - 5 <= answer["expires"] - clock.time() <= 90 * api.DAY
+    plain = harness.client.post(f"{V1}/sets/shop/tokens", headers=harness.admin).json()
+    assert 30 * api.DAY - 5 <= plain["expires"] - clock.time() <= 30 * api.DAY
+    short = harness.client.post(f"{V1}/sets/shop/tokens", json={"hours": 1}, headers=harness.admin).json()
+    assert short["expires"] - clock.time() <= 3600
+    for wrong in ({"days": 366}, {"days": 0}, {"hours": 25}, {"days": 1, "hours": 1}):
+        assert harness.client.post(f"{V1}/sets/shop/tokens", json=wrong, headers=harness.admin).status_code == 422, wrong
+    token = {"authorization": f"Bearer {short['token']}"}
+    assert harness.client.get(f"{V1}/sets/shop/secrets", headers=token).status_code == 200
+    # An hour on, it's refused as a wrong one is, and listed as expired for a week, then forgotten.
+    now = clock.time()
+    monkeypatch.setattr(api.time, "time", lambda: now + 3601)
+    assert harness.client.get(f"{V1}/sets/shop/secrets", headers=token).status_code == 401
+    listed = {t["id"]: t for t in harness.tokens.list("shop")}
+    assert listed[short["id"]]["expired"] is True and listed[answer["id"]]["expired"] is False
+    monkeypatch.setattr(api.time, "time", lambda: now + 3601 + api.EXPIRED_SHOWN)
+    assert short["id"] not in {t["id"] for t in harness.tokens.list("shop")}
+
+
+def test_a_token_kept_from_before_tokens_expired_lasts_a_year_from_when_it_was_made(harness, tmp_path):
+    token = harness.set_token("shop")
+    path = tmp_path / "api" / "tokens.json"
+    kept = json.loads(path.read_text())
+    for entry in kept.values():
+        del entry["expires"]
+        entry["made"] -= 366 * api.DAY
+    path.write_text(json.dumps(kept))
+    assert harness.client.get(f"{V1}/sets/shop/secrets", headers=token).status_code == 401
+    for entry in kept.values():
+        entry["made"] += 2 * api.DAY
+    path.write_text(json.dumps(kept))
+    assert harness.client.get(f"{V1}/sets/shop/secrets", headers=token).status_code == 200
+
+
 def test_secrets_are_write_only(harness, tmp_path):
     token = harness.set_token("shop")
     assert harness.client.put(f"{V1}/sets/shop/secrets/logs-reader", content=b"the key", headers=token).status_code == 200
@@ -334,8 +373,9 @@ def test_the_panel_lists_sets_and_shows_a_new_token_once(tmp_path):
     assert panel.post("/api/sets", json={"name": "shop"}).status_code == 201
     assert panel.post("/api/sets", json={"name": "shop"}).status_code == 409
     assert panel.post("/api/sets", json={"name": "Not A Name"}).status_code == 422
-    made = panel.post("/api/sets/shop/tokens", json={"label": "the shop's CI"}).json()
-    assert made["token"].startswith(f"hst_{made['id']}_")
+    made = panel.post("/api/sets/shop/tokens", json={"label": "the shop's CI", "days": 365}).json()
+    assert made["token"].startswith(f"hst_{made['id']}_") and made["expires"] > 0
+    assert panel.post("/api/sets/shop/tokens", json={"days": 400}).status_code == 422
     [listed] = panel.get("/api/sets").json()["sets"]
     assert listed["name"] == "shop" and [(t["id"], t["label"]) for t in listed["tokens"]] == [(made["id"], "the shop's CI")]
     assert made["token"] not in (h.tokens.folder / "tokens.json").read_text()

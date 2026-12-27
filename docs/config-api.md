@@ -13,14 +13,16 @@ There are two kinds:
 
 - **A set's token** reaches that set alone: applying it, its secrets, reading its manifests and
   the policies. It's made in the admin panel's **Sets** section, with a note of what it's for, and
-  shown once, as it's made: the harness keeps only its hash, so it can't be shown again. Keep it
-  where the push runs, never in a repo, and revoke it in the panel when it's done with.
+  shown once, as it's made: the harness keeps only its hash, so it can't be shown again. It
+  expires after the time chosen as it's made, up to a year (30 days unless said), and is then
+  refused. Keep it where the push runs, never in a repo, make a new one before it expires, and
+  revoke it in the panel when it's done with.
 - **The admin token** can do everything, including making sets and their tokens. It's made by the
   harness on first start and stays on its host; a deployment's scripts read it over ssh when they
   need it.
 
 For a push run from the deployment's own computer, its `deploy/grant.sh` makes a set's token for
-that one push and revokes it straight after, so no token is kept at all.
+that one push, lasting an hour, and revokes it straight after, so no token is kept at all.
 
 Wrong tokens are slowed down, as wrong passwords are, and every change is logged without values.
 
@@ -35,7 +37,7 @@ Wrong tokens are slowed down, as wrong passwords are, and every change is logged
 | `GET /sets/{set}/secrets` | its token | Each credential's name, whether it's set and since when. |
 | `DELETE /sets/{set}/secrets/{name}` | its token | Removes one. |
 | `POST /sets` `{"name"}`, `DELETE /sets/{set}` | admin | Makes or removes a set. |
-| `POST /sets/{set}/tokens`, `GET` it, `DELETE .../tokens/{id}` | admin | Issues a set's token (shown once), lists or revokes them. |
+| `POST /sets/{set}/tokens`, `GET` it, `DELETE .../tokens/{id}` | admin | Issues a set's token (shown once), lists or revokes them. It lasts `days` (1 to 365, 30 unless said) or `hours` (1 to 24), sent as JSON with an optional `label`. |
 | `GET /policies`, `GET /policies/{namespace}/{name}` | any | The policies, and one's text. |
 | `PUT /policies/{namespace}/{name}`, `DELETE` it | admin | Adds, changes or removes one of the deployment's policies. |
 

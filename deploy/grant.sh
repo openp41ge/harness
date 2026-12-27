@@ -38,7 +38,7 @@ case $status in
   409) ;;
   *) echo "$set_name: not made ($status): $(cat "$work/answer")" >&2; exit 1 ;;
 esac
-status=$(admin POST "/sets/$set_name/tokens")
+status=$(admin POST "/sets/$set_name/tokens" '{"label": "deploy/grant.sh, for one push", "hours": 1}')
 [ "$status" = 201 ] || { echo "No token for $set_name ($status): $(cat "$work/answer")" >&2; exit 1; }
 token_id=$(sed -n 's/.*"id": *"\([^"]*\)".*/\1/p' "$work/answer")
 token=$(sed -n 's/.*"token": *"\([^"]*\)".*/\1/p' "$work/answer")
