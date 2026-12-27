@@ -51,7 +51,8 @@ function notKept(event, field, label) {
 }
 
 const words = (text) => html`<div class="whitespace-pre-wrap break-words text-sm">${text}</div>`;
-const code = (value) => html`<pre class="whitespace-pre-wrap break-words text-xs font-mono bg-base-300/60 rounded p-2 mt-1 max-h-72 overflow-auto">${value}</pre>`;
+// Code stands out on any card: a darker fill and a border (the user's choice, 2026-12-27).
+const code = (value) => html`<pre class="whitespace-pre-wrap break-words text-xs font-mono bg-base-300 border border-base-content/15 rounded p-2 mt-1 max-h-72 overflow-auto">${value}</pre>`;
 const args = (value) => code(typeof value === "string" ? value : JSON.stringify(value, null, 2));
 
 /**
@@ -71,10 +72,11 @@ const fromAgent = (who, at, body, tone = "") => html`
     <div>${body}</div>
   </div>`;
 
-/** The run's own notes: started, ended, errors. */
+/** The run's own notes: started, ended, errors. Left-aligned, as nothing in the chat is centred
+ * (the user's choice, 2026-12-27). */
 const note = (at, body, tone = "text-base-content/60") => html`
-  <div class="flex flex-col items-center text-center my-3 text-xs ${tone}">
-    <div>${body}</div><time class="opacity-70">${when(at)}</time>
+  <div class="flex flex-col items-start text-left w-full my-3 text-xs ${tone}">
+    <div class="w-full">${body}</div><time class="opacity-70">${when(at)}</time>
   </div>`;
 
 // Written out in full so Tailwind keeps them (see app.css).
@@ -139,7 +141,7 @@ function conversation(events, base, openReview) {
       case "started":
         return note(event.at, html`
           <div>Run started ${startedBy(event.trigger)} · model ${event.model}</div>
-          <div class="w-full max-w-xl text-left">${fold(`${event.tools.length} tools, ${event.policies.length} policies, the system prompt`, html`
+          <div class="w-full">${fold(`${event.tools.length} tools, ${event.policies.length} policies, the system prompt`, html`
             <div class="text-xs mb-1">Tools: ${event.tools.join(", ") || "none"}</div>
             <div class="text-xs mb-1">Policies: ${event.policies.join(", ")}</div>${block(event.system)}`, false, "bg-base-100")}</div>`);
       case "user":
