@@ -303,6 +303,7 @@ def test_a_set_applies_its_own_policies_for_its_own_agents(tmp_path):
     text = SHOP.replace("  pull_secret: registry\n", "").replace("  record_to: logs.record\n", "  record_to: logs.record\n  policies: [shop/refunds]\n")
     answer = h.client.put(f"{V1}/sets/shop", content=text + SHOP_POLICY, headers=h.set_token("shop"))
     assert answer.status_code == 200, answer.text
+    assert "Policy refunds" in answer.json()["changes"]["added"]
     assert (h.config_dir / "sets" / "shop" / "policies" / "refunds.yaml").is_file()
     loaded = configuration.load(h.config_dir, h.configs.policies_dir)
     [agent] = loaded.sets["shop"].agents.values()

@@ -29,7 +29,9 @@ It's called with:
   as the first may have been taken and only its answer lost.
 - An event it still can't take stops the run, so no action happens unrecorded.
 - What an event holds follows the agent's `keep`: an agent that reads sensitive data can leave
-  its results, arguments or thinking out of its record.
+  its results, arguments or thinking out of its record. A field it doesn't keep is always `null`,
+  empty or not, and `not_kept` lists it with its length in characters; a kept field may be empty
+  (`""`), as when a model step says nothing.
 
 Events include `started` (trigger, model, tools, policies, system prompt), `user` (the run's
 opening line), `model` (what the model said, its thinking and tool calls), `tool_call` (with its

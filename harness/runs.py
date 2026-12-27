@@ -89,11 +89,13 @@ class LiveRun:
 
 
 def kept(event: dict[str, Any], field_name: str, keep: bool) -> dict[str, Any]:
-    """The event as recorded: a field the agent's config doesn't keep is replaced by its length."""
-    if keep or event.get(field_name) in (None, "", [], {}):
+    """The event as recorded: a field the agent's config doesn't keep is null, with its length in
+    not_kept, whether or not it was empty, so a record tool can take anything but null as kept (as
+    Drive Everywhere's first runs showed, 2026-12-27)."""
+    if keep or field_name not in event:
         return event
     value = event[field_name]
-    size = len(value) if isinstance(value, str) else len(json.dumps(value, ensure_ascii=False))
+    size = 0 if value is None else len(value) if isinstance(value, str) else len(json.dumps(value, ensure_ascii=False))
     return {**event, field_name: None, "not_kept": [*event.get("not_kept", []), {"field": field_name, "characters": size}]}
 
 

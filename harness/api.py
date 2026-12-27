@@ -201,11 +201,12 @@ class Changes:
 
 
 def _named(path: str) -> str:
-    """A file of a set as what it is: Set, ToolServer <name> or Agent <name>."""
+    """A file of a set as what it is: Set, Policy <name>, ToolServer <name> or Agent <name>."""
     if path == "set.yaml":
         return "Set"
     folder, _, file = path.partition("/")
-    return f"{'ToolServer' if folder == 'tools' else 'Agent'} {file.removesuffix('.yaml')}"
+    kind = {"policies": "Policy", "tools": "ToolServer", "agents": "Agent"}.get(folder, folder)
+    return f"{kind} {file.removesuffix('.yaml')}"
 
 
 # Pulls an image by digest with a registry login ({"username", "password"}), or None for none.

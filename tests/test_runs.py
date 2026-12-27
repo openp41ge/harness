@@ -439,6 +439,10 @@ async def test_what_an_agent_doesnt_keep_never_reaches_the_record(setup):
     assert results["c2"] == "result of now" and results["c1"].startswith("[An earlier result")
     lengths = [item for event in events for item in event.get("not_kept", [])]
     assert {"field": "content", "characters": len("result of now")} in lengths
+    # A field not kept is null even when it was empty (a step that said nothing), never "".
+    steps = [r["event"] for r in tools.recorded if r["event"]["type"] == "model"]
+    assert len(steps) == 3 and all(step["content"] is None for step in steps)
+    assert {"field": "content", "characters": 0} in lengths
 
 
 async def test_an_agent_runs_one_at_a_time_unless_its_config_says_not(setup):
