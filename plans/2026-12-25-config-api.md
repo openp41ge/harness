@@ -140,7 +140,8 @@ the tool server from it. If the pull fails, the apply fails and nothing changes.
 by the host's Docker, which so needs to reach the registry; agents and tool servers still can't
 reach the internet unless their config allows it.
 
-This replaces `sources` building images on the host, which goes once projects publish theirs.
+This replaces `sources` building images on the host, retired on 27 December (the user's choice):
+a business builds, publishes and applies its own.
 
 ## Steps
 

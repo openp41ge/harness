@@ -35,20 +35,13 @@ done
 here=$(cd "$(dirname "$0")/.." && pwd)
 if [ -n "${HARNESS_CONFIG_DIR:-}" ]; then
   config=$(cd "$(dirname "$settings")/$HARNESS_CONFIG_DIR" && pwd)
-elif [ -z "${HARNESS_SOURCES:-}" ]; then
-  config=none  # (no sets of the deployment's own: only its policies)
 else
-  config=-
+  config=none  # (no sets of the deployment's own: only its policies)
 fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 chmod 700 "$work"
 [ "$config" = none ] && config=$work/none && mkdir "$config"
-# The sets kept in businesses' own repos (harness/sources.py), beside the deployment's own.
-if [ -n "${HARNESS_SOURCES:-}" ]; then
-  python3 -I "$here/harness/sources.py" config "$(dirname "$settings")/$HARNESS_SOURCES" "$config" "$work/config"
-  config=$work/config
-fi
 
 # The admin token, as a header file, and the key the panel's certificate holds.
 umask 077

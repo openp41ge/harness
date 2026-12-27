@@ -1,7 +1,6 @@
 #!/bin/sh
 # Deploys the harness to its host: copies the code, builds the image, runs the tests in it, starts
-# the manager and panel, builds the images of its sources' tool servers, and submits the
-# deployment's config (deploy/submit.sh). Safe to run again. Usage: deploy/deploy.sh <settings file> [--force],
+# the manager and panel, and submits the deployment's config (deploy/submit.sh). Safe to run again. Usage: deploy/deploy.sh <settings file> [--force],
 # the install's settings (deploy/settings.example.env says what they are).
 #
 # Before the manager is replaced it's drained (harness/drain.py; the user's choice, 2026-12-26): it
@@ -59,12 +58,6 @@ for old in $(docker network ls --format '{{.Name}}' | grep '^harness-egress-' ||
   docker network rm "$old" >/dev/null 2>&1 || true
 done
 REMOTE
-
-# The images businesses' tool servers run, built on the host from their own repos, at the commits
-# the sources file pins (harness/sources.py), each one's tests run in it with no network.
-if [ -n "${HARNESS_SOURCES:-}" ]; then
-  python3 -I harness/sources.py build "$(dirname "$settings")/$HARNESS_SOURCES" "$HOST" "$HARNESS_HOME"
-fi
 
 # Without --remove: a deploy never takes an agent away unseen (deploy/submit.sh says how).
 deploy/submit.sh "$settings"

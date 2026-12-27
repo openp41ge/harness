@@ -183,23 +183,14 @@ ten minutes after so the panel can show how it ended; a restart forgets it.
 
 ### A business's own repo
 
-A business's agents, tool servers and their images belong with that business, beside the code
-that talks to its accounts, not in the deployment (the user's view, 2026-12-24). Its repo keeps a
-harness folder anywhere it likes:
-
-```
-<folder>/sets/<set>/           the set, as a submission takes it: set.yaml, tools/, agents/
-<folder>/images/<name>.image   one per tool server image: IMAGE=<set>-<name>:<tag>, PATHS (what it's
-                               built from), DOCKERFILE, and TEST (run in it with no network)
-```
-
-The deployment names it in its sources file (`HARNESS_SOURCES`), one line each:
-`<repo> <commit> <folder> <set>...`. The commit is a full id, so nothing the business merges runs
-until the deployment moves it on, and the line names every set the repo may provide, so it can't
-take another's. Each deploy builds the images on the host from what's committed at that commit,
-runs their tests, and submits the business's sets with the deployment's own, all at once
-(`harness/sources.py`). An image must be named for one of the source's sets, and two sources can't
-name the same set.
+A business's agents, tool servers, policies and images belong with that business, beside the code
+that talks to its accounts, not in the deployment (the user's view, 2026-12-24). Its repo builds
+its tool server images in its own CI and publishes them to a registry, and applies its set itself
+through the config API with the set's own token (`PUT .../sets/<set>`), once
+`@openp41ge/harness-compat-test-utils` passes, as the demo does (`demo/push.sh`). The deployment
+only makes the set and issues its token, once. When an agent goes live is the business's call. (A
+deployment pulling businesses' repos at pinned commits and building their images on the host,
+`HARNESS_SOURCES`, was retired on 27 December, the user's choice.)
 
 ## The code
 
@@ -241,7 +232,6 @@ name the same set.
   so the two agree. Staged on npm by GitHub Actions on a `harness-compat-test-utils-v<version>` tag,
   and released once a maintainer approves it there with two-factor.
 - `harness/submit.py`: the old submission of the whole config, kept until nothing uses it.
-- `harness/sources.py`: sets and tool server images kept in businesses' own repos, at pinned commits.
 - `harness/provider.py`: the model servers' API (OpenAI-compatible so far).
 - `harness/tools.py`: the MCP client for tool servers. The demo's tool server is `demo/toolserver`.
   A business's own tool servers are images of their own, kept with that business. Tool servers
