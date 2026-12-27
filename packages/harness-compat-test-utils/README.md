@@ -125,6 +125,9 @@ The package's major version follows the manifests' `apiVersion`: 1.x checks
 `instructions`, its only prompt, and each run starts with a line from the harness saying what
 started it and when. Move a schedule's message into the agent's instructions.
 
+1.7.1 warns of tool results over 48,000 characters, the most a harness reviews before a run is
+stopped (it warned at 20,000, which was out of date).
+
 1.7.0 adds the `Policy` kind: a set's own policies, `<set>/<name>`, applied with the set and named
 only by its own agents. No set may be named `openp41ge`.
 
