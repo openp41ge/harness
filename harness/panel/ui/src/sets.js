@@ -57,7 +57,7 @@ class NewSet extends Light {
 
   render() {
     return html`<form class="flex gap-2 px-3 pb-3" @submit=${(e) => this.make(e)}>
-        <input class="input input-sm flex-1" name="name" required placeholder="New set, such as drive-everywhere" aria-label="New set's name"
+        <input class="input input-sm flex-1" name="name" required placeholder="New set, such as example-shop" aria-label="New set's name"
           pattern="[a-z][a-z0-9\\-]{0,39}" title="Lower case letters, digits and dashes, starting with a letter">
         <button class="btn btn-sm" type="submit" ?disabled=${this.busy}>Make set</button>
       </form>
