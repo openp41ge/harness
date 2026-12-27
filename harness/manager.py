@@ -152,13 +152,16 @@ def create_app(settings: Settings, engine: RunEngine | None = None, client: http
             if gone:
                 log.info("Stopped set %s's tool servers no longer in it: %s.", set_name, ", ".join(gone))
 
-    app.include_router(config_api.router(
-        tokens, secrets_store, config_api.Configs(settings.config_dir, settings.policies_dir, secrets_store, pull), removing, applied))
+    configs = config_api.Configs(settings.config_dir, settings.policies_dir, secrets_store, pull)
+    app.include_router(config_api.router(tokens, secrets_store, configs, removing, applied))
 
     def authorised(request: Request) -> None:
         given = request.headers.get("authorization", "").removeprefix("Bearer ")
         if not settings.token or not hmac.compare_digest(given, settings.token):
             raise HTTPException(401, "Not signed in.")
+
+    # Sets and their tokens, from the panel (the user's choice, 2026-12-27).
+    app.include_router(config_api.panel_router(tokens, configs, authorised))
 
     def run_engine() -> RunEngine:
         return state["engine"]

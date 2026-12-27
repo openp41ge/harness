@@ -83,7 +83,8 @@ class Caller:
 
     @property
     def name(self) -> str:
-        return "admin" if self.admin else f"token {self.id}"
+        # (The panel acts as the admin, named in the config's history as itself.)
+        return (self.id or "admin") if self.admin else f"token {self.id}"
 
 
 class Tokens:
@@ -121,7 +122,7 @@ class Tokens:
             return Caller(admin=False, set=kept["set"], id=match.group(1))
         return None
 
-    def issue(self, set_name: str) -> tuple[str, str]:
+    def issue(self, set_name: str, label: str = "") -> tuple[str, str]:
         with self.lock:
             kept = self._sets()
             token_id = random.token_hex(4)
@@ -129,11 +130,13 @@ class Tokens:
                 token_id = random.token_hex(4)
             token = f"hst_{token_id}_{random.token_urlsafe(32)}"
             kept[token_id] = {"set": set_name, "hash": _hash(token), "made": int(time.time())}
+            if label:
+                kept[token_id]["label"] = label
             _private(self.folder / "tokens.json", json.dumps(kept, indent=1))
         return token_id, token
 
     def list(self, set_name: str) -> list[dict[str, Any]]:
-        return [{"id": i, "made": t["made"]} for i, t in sorted(self._sets().items()) if t["set"] == set_name]
+        return [{"id": i, "made": t["made"], "label": t.get("label", "")} for i, t in sorted(self._sets().items()) if t["set"] == set_name]
 
     def revoke(self, set_name: str, token_id: str | None = None) -> int:
         """Revokes one of the set's tokens, or all of them. Says how many."""
@@ -397,6 +400,56 @@ class Policies:
 
 class NewSet(BaseModel):
     name: str = Field(pattern=NAME.pattern)
+
+
+class NewToken(BaseModel):
+    # Where it's kept or what uses it, so it can be told apart when revoking.
+    label: str = Field(default="", max_length=60)
+
+
+# The panel acts as the admin for sets and their tokens (the user's choice, 2026-12-27).
+PANEL = Caller(admin=True, id="panel")
+
+
+def panel_router(tokens: Tokens, configs: Configs, authorised: Callable[..., None]) -> APIRouter:
+    """Sets and their tokens for the panel, through the manager's own API (its token): list the
+    sets, make one, and issue or revoke a set's tokens. A token is shown once, as it's made; only
+    its hash is kept. (POST to revoke, as the panel passes on only GET and POST.)"""
+    panel = APIRouter(prefix="/api", dependencies=[Depends(authorised)])
+
+    def known(set_name: str) -> None:
+        if set_name not in configs.names():
+            raise HTTPException(404, f"There's no set {set_name!r}.")
+
+    @panel.get("/sets")
+    def sets() -> dict[str, Any]:
+        return {"sets": [{"name": name, "tokens": tokens.list(name)} for name in configs.names()]}
+
+    @panel.post("/sets", status_code=201)
+    def create(body: NewSet) -> dict[str, Any]:
+        try:
+            configs.create(body.name, PANEL)
+        except FileExistsError as error:
+            raise HTTPException(409, str(error)) from None
+        log.info("Made set %s (panel).", body.name)
+        return {"set": body.name}
+
+    @panel.post("/sets/{set_name}/tokens", status_code=201)
+    def issue(set_name: str, body: NewToken) -> dict[str, Any]:
+        known(set_name)
+        token_id, token = tokens.issue(set_name, body.label.strip())
+        log.info("Issued token %s for set %s (panel).", token_id, set_name)
+        return {"id": token_id, "token": token, "label": body.label.strip()}
+
+    @panel.post("/sets/{set_name}/tokens/{token_id}/revoke")
+    def revoke(set_name: str, token_id: str) -> dict[str, Any]:
+        known(set_name)
+        if not tokens.revoke(set_name, token_id):
+            raise HTTPException(404, "There's no such token for this set.")
+        log.info("Revoked token %s of set %s (panel).", token_id, set_name)
+        return {"revoked": token_id}
+
+    return panel
 
 
 def router(tokens: Tokens, secrets: Secrets, configs: Configs, removing: Callable[[str], None] = lambda _: None,

@@ -114,6 +114,12 @@ beyond the set. The admin token can do all of it; the manager makes it the first
 (`$HARNESS_HOME/api/admin-token`), and the deployment reads it over ssh, so nobody places it. Wrong
 tokens are slowed down, as wrong passwords are, and every change is logged without values.
 
+The panel's Sets section lists the sets, makes new ones, and makes and revokes a set's tokens (the
+user's choice, 2026-12-27), each with a note of what it's for. A token is shown once, as it's made,
+as other systems do: only its hash is kept. For a push run from the deployment's own computer,
+`deploy/grant.sh` makes a token for that one push and revokes it after, so nothing is kept at all
+(the demo goes up so on each deploy).
+
 ### Runs come from triggers
 
 Nobody prompts an agent (the user's choice, 2026-12-25: the harness is for automation, and prompts

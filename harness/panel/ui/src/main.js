@@ -6,8 +6,9 @@ import { FADE_OUT, badge, column, item, stillMotion } from "./parts.js";
 import "./runs.js";
 import "./agents.js";
 import "./policies.js";
+import "./sets.js";
 
-const links = [["runs", "Runs"], ["agents", "Agents"], ["policies", "Policies"]];
+const links = [["runs", "Runs"], ["agents", "Agents"], ["policies", "Policies"], ["sets", "Sets"]];
 
 // The panel is columns, as SmartDoc's and SmartSpec's home (the user's choice, 2026-12-25): the
 // first lists its sections, choosing one slides in its column, and choosing a row there slides in
@@ -26,6 +27,7 @@ function viewFor([view, ...rest]) {
   switch (here(view)) {
     case "agents": return html`<harness-agents class="contents" .path=${rest}></harness-agents>`;
     case "policies": return html`<harness-policies class="contents" .path=${rest}></harness-policies>`;
+    case "sets": return html`<harness-sets class="contents" .path=${rest}></harness-sets>`;
     default: return html`<harness-runs class="contents" .path=${view === "runs" ? rest : []}></harness-runs>`;
   }
 }
@@ -34,6 +36,7 @@ const about = {
   runs: "Going on, or just ended",
   agents: "By credential set",
   policies: "What the reviewer checks",
+  sets: "Credential sets and their tokens",
 };
 
 class App extends Light {

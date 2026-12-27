@@ -318,3 +318,30 @@ def test_a_set_applies_its_own_policies_for_its_own_agents(tmp_path):
     assert h.client.put(f"{V1}/policies/shop/peek", content=policy("shop/peek"), headers=h.admin).status_code == 400
     # No set is named after the harness's own namespace.
     assert h.client.post(f"{V1}/sets", json={"name": "openp41ge"}, headers=h.admin).status_code == 409
+
+
+def test_the_panel_lists_sets_and_shows_a_new_token_once(tmp_path):
+    # The user's choice, 2026-12-27: sets and tokens from the panel; a token is shown as it's made,
+    # and only its hash is kept.
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    h = Harness(tmp_path)
+    app = FastAPI()
+    app.include_router(api.panel_router(h.tokens, h.configs, lambda: None))
+    panel = TestClient(app)
+    assert panel.post("/api/sets", json={"name": "shop"}).status_code == 201
+    assert panel.post("/api/sets", json={"name": "shop"}).status_code == 409
+    assert panel.post("/api/sets", json={"name": "Not A Name"}).status_code == 422
+    made = panel.post("/api/sets/shop/tokens", json={"label": "the shop's CI"}).json()
+    assert made["token"].startswith(f"hst_{made['id']}_")
+    [listed] = panel.get("/api/sets").json()["sets"]
+    assert listed["name"] == "shop" and [(t["id"], t["label"]) for t in listed["tokens"]] == [(made["id"], "the shop's CI")]
+    assert made["token"] not in (h.tokens.folder / "tokens.json").read_text()
+    # It works on the config API, for its own set only, until it's revoked.
+    token = {"authorization": f"Bearer {made['token']}"}
+    assert h.client.get(f"{V1}/sets/shop/secrets", headers=token).status_code == 200
+    assert panel.post("/api/sets/nowhere/tokens", json={}).status_code == 404
+    assert panel.post(f"/api/sets/shop/tokens/{made['id']}/revoke").json() == {"revoked": made["id"]}
+    assert h.client.get(f"{V1}/sets/shop/secrets", headers=token).status_code == 401
+    assert panel.post(f"/api/sets/shop/tokens/{made['id']}/revoke").status_code == 404
