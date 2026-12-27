@@ -53,7 +53,7 @@ function notKept(event, field, label) {
 
 const words = (text) => html`<div class="whitespace-pre-wrap break-words text-sm">${text}</div>`;
 // Code stands out on any card: a darker fill and a border (the user's choice, 2026-12-27).
-const code = (value) => html`<pre class="whitespace-pre-wrap break-words text-xs font-mono bg-base-300 border border-base-content/15 rounded p-2 mt-1 max-h-72 overflow-auto">${value}</pre>`;
+const code = (value) => html`<pre class="whitespace-pre text-xs font-mono bg-base-300 border border-base-content/15 rounded p-2 mt-1 max-h-72 overflow-auto">${value}</pre>`;
 const args = (value) => code(typeof value === "string" ? value : JSON.stringify(value, null, 2));
 
 /**

@@ -129,7 +129,7 @@ class SetTokens extends Light {
     return html`<div role="alert" class="flex flex-col gap-2 rounded-box border border-warning/40 bg-warning/10 p-3 my-3 text-sm">
       <div class="text-warning">New token for ${this.set}${this.made.label ? ` (${this.made.label})` : ""}. Copy it now: it's shown only this once, as the
         harness keeps only its hash.</div>
-      <pre class="whitespace-pre-wrap break-all bg-base-300 border border-base-content/15 rounded p-2 text-xs font-mono select-all">${this.made.token}</pre>
+      <pre class="whitespace-pre overflow-x-auto bg-base-300 border border-base-content/15 rounded p-2 text-xs font-mono select-all">${this.made.token}</pre>
       <div class="flex gap-2">
         <button class="btn btn-sm" type="button" @click=${() => this.copy()}>${this.copied ? "Copied" : "Copy"}</button>
         <button class="btn btn-sm btn-ghost" type="button" @click=${() => { this.made = null; }}>Done</button>

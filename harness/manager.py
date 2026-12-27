@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+import yaml
 from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel
 
@@ -95,6 +96,18 @@ class DrainBody(BaseModel):
     on: bool
 
 
+def unfolded(text: str) -> str:
+    if any(line.lstrip().startswith("#") for line in text.splitlines()):
+        return text
+    try:
+        data = yaml.safe_load(text)
+    except yaml.YAMLError:
+        return text
+    if not isinstance(data, dict):
+        return text
+    return yaml.safe_dump(data, sort_keys=False, allow_unicode=True, width=float("inf"))
+
+
 def create_app(settings: Settings, engine: RunEngine | None = None, client: httpx.AsyncClient | None = None) -> FastAPI:
     load = lambda: configuration.load(settings.config_dir, settings.policies_dir)  # noqa: E731
     state: dict[str, Any] = {"engine": engine, "client": client}
@@ -170,9 +183,11 @@ def create_app(settings: Settings, engine: RunEngine | None = None, client: http
         return HTTPException(400, str(error))
 
     def text(*parts: str) -> str:
-        """A config file as it was submitted, for the panel to show."""
+        """A config file as it was submitted, for the panel to show: with its long lines unfolded, as
+        files applied before 27 December were written folded at 80 characters (one with comments is
+        shown as it is, as writing it again would lose them)."""
         path = settings.config_dir.joinpath(*parts)
-        return path.read_text() if path.is_file() else ""
+        return unfolded(path.read_text()) if path.is_file() else ""
 
     # The config is shown, never changed, here: it comes only from a submission (harness/submit.py).
     @app.get("/api/overview", dependencies=[Depends(authorised)])

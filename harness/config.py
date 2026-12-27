@@ -270,7 +270,7 @@ def parse_set_policy(set_name: str, name: str, data: Any) -> Policy:
     if not isinstance(text, str):
         raise ConfigError(f"Policy {policy_id}: text must be the policy, in Markdown.")
     meta = {"id": policy_id, **{k: data[k] for k in ("version", "severity", "applies_to") if k in data}}
-    return parse_policy("---\n" + yaml.safe_dump(meta) + "---\n" + text.strip() + "\n")
+    return parse_policy("---\n" + yaml.safe_dump(meta, width=float("inf")) + "---\n" + text.strip() + "\n")
 
 
 def load_policies(folder: Path) -> dict[str, Policy]:

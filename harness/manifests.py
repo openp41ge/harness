@@ -98,6 +98,11 @@ def _triggers_to_schedule(name: str, spec: dict[str, Any]) -> dict[str, Any]:
     return spec
 
 
+# YAML's lines are never folded, so a long value stays one line wherever it's shown (the user's
+# choice, 2026-12-27: nothing in the panel breaks a line that isn't broken).
+UNFOLDED = float("inf")
+
+
 def to_files(manifests: list[dict[str, Any]]) -> dict[str, bytes]:
     """The set's config files, by path inside its folder, as config.py reads them."""
     files: dict[str, bytes] = {}
@@ -105,7 +110,7 @@ def to_files(manifests: list[dict[str, Any]]) -> dict[str, bytes]:
         kind, name, spec = manifest["kind"], manifest["metadata"]["name"], manifest["spec"]
         if kind == "Agent":
             spec = _triggers_to_schedule(name, spec)
-        files[FILES[kind].format(name=name)] = yaml.safe_dump(spec, sort_keys=False, allow_unicode=True).encode()
+        files[FILES[kind].format(name=name)] = yaml.safe_dump(spec, sort_keys=False, allow_unicode=True, width=UNFOLDED).encode()
     return files
 
 
@@ -130,4 +135,4 @@ def from_files(set_name: str, files: dict[str, bytes]) -> list[dict[str, Any]]:
 
 
 def dump(manifests: list[dict[str, Any]]) -> str:
-    return yaml.safe_dump_all(manifests, sort_keys=False, allow_unicode=True)
+    return yaml.safe_dump_all(manifests, sort_keys=False, allow_unicode=True, width=UNFOLDED)

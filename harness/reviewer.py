@@ -58,7 +58,7 @@ class Verdict:
 def system_prompt(policy: Policy, details: dict[str, Any]) -> str:
     parts = [policy.text]
     if details:
-        parts.append("## This business's details\n" + yaml.safe_dump(details, sort_keys=True, allow_unicode=True).strip())
+        parts.append("## This business's details\n" + yaml.safe_dump(details, sort_keys=True, allow_unicode=True, width=float("inf")).strip())
     parts.append(ANSWER)
     return "\n\n".join(parts)
 
