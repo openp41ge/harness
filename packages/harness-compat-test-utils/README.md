@@ -100,7 +100,8 @@ examples:
     expect: {error: true}
 ```
 
-A result over 20,000 characters is warned about: the harness passes the model that much.
+A result over 48,000 characters is warned about: a harness reviews that much of a result before the
+agent reads it, and a longer one stops the run. Return results in pages or batches.
 
 What it can't prove: that a `read` tool changes nothing, or that a tool only returns data and never
 acts as an agent. Those are behaviour; a harness's policy reviewer and each tool's kind cover them
@@ -123,6 +124,11 @@ The package's major version follows the manifests' `apiVersion`: 1.x checks
 1.3.0 takes `message` out of a schedule, and refuses it: an agent does one thing, said once in its
 `instructions`, its only prompt, and each run starts with a line from the harness saying what
 started it and when. Move a schedule's message into the agent's instructions.
+
+1.7.0 adds the `Policy` kind: a set's own policies, `<set>/<name>`, applied with the set and named
+only by its own agents. No set may be named `openp41ge`.
+
+1.6.0 adds `report_to` and the tool kind `report`: a tool told when a run stops or fails.
 
 1.5.0 adds the base policy `openp41ge/injection`, which reviews what tools return before an agent
 reads it; it needs nothing of a manifest.

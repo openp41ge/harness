@@ -1,0 +1,31 @@
+name: Docs
+
+# The harness's docs are published at openp41ge.dev/docs/harness/ by openp41ge/apps' website,
+# from what docs/build.mjs makes of docs/ (the user's choice, 2026-12-27). This fails until what the
+# website serves is what's here: build them, copy the folder into apps/openp41ge/site/docs/harness
+# there, and push.
+on:
+  push:
+    branches: [master]
+    paths: [docs/**, harness/panel/ui/src/markdown.js, .github/workflows/docs.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  published:
+    name: The website's docs are these
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - run: node docs/build.mjs "$RUNNER_TEMP/docs"
+      - run: |
+          cd "$RUNNER_TEMP/docs"
+          for f in *; do
+            curl -fsS "https://openp41ge.dev/docs/harness/$f" | cmp - "$f" \
+              || { echo "openp41ge.dev/docs/harness/$f differs: build the docs and copy them into openp41ge/apps' site."; exit 1; }
+          done

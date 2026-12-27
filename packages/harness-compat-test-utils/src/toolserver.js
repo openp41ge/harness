@@ -24,7 +24,8 @@ const run = promisify(execFile);
 // What the harness's manager does: the port a tool server serves on, how much of a result it passes
 // to the model, and how long it waits for a record tool.
 export const TOOL_PORT = 8000;
-export const MAX_RESULT = 20_000;
+// What a harness reviews of a result before the agent reads it (four pieces of 12,000): more stops the run.
+export const MAX_RESULT = 48_000;
 export const RECORD_TIMEOUT_MS = 30_000;
 
 const ajv = new Ajv2020({ allErrors: true, strict: false });
@@ -176,7 +177,7 @@ export async function checkToolServer(spec, { image, url, secrets = {}, examples
       for (const piece of [expect.contains ?? []].flat()) if (!text.includes(piece)) wrong.push(`it doesn't contain ${JSON.stringify(piece)}`);
       if (expect.matches && !new RegExp(expect.matches).test(text)) wrong.push(`it doesn't match /${expect.matches}/`);
       say(what, wrong.length ? 'fail' : 'pass', wrong.length ? wrong.join('; ') : 'As expected.');
-      if (text.length > MAX_RESULT) say(what, 'warn', `Its result is ${text.length} characters: the harness passes the model ${MAX_RESULT}, and cuts the rest.`);
+      if (text.length > MAX_RESULT) say(what, 'warn', `Its result is ${text.length} characters: a harness reviews ${MAX_RESULT} before the agent reads it, and a longer result stops the run.`);
     }
   } catch (error) {
     say('run', 'fail', error.message);
