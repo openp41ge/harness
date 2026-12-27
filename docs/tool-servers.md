@@ -76,5 +76,6 @@ never more personal data than the task calls for.
 
 Build the image in the business's own CI, push it to a registry, and name it in the manifest by
 digest (`name@sha256:<64 hex digits>`). The harness pulls it when the set is applied, and refuses
-the apply if it can't. Check the built image with the
+the apply if it can't. Once an apply names a new digest, the old image is removed from the host as
+soon as no container uses it. Check the built image with the
 [compatibility package](compat-package.html) first.

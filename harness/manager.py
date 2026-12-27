@@ -25,6 +25,7 @@ from . import api as config_api
 from . import config as configuration
 from .config import ConfigError
 from .egress import Link
+from .images import Pulled
 from .provider import OpenAICompatible, Provider
 from .memory import ID as ID_PATTERN
 from .memory import Memory
@@ -129,8 +130,10 @@ def create_app(settings: Settings, engine: RunEngine | None = None, client: http
                 max_concurrent=settings.max_concurrent,
                 state=State(settings.state_dir), egress=Link(settings.egress_control),
                 runlog=RunLog(settings.state_dir, settings.run_log_days), panel_url=settings.panel_url,
+                released=tidy_images,
             )
             await asyncio.to_thread(state["engine"].clear_leftovers)
+            await asyncio.to_thread(tidy_images)
             # First, anything to catch up on: runs a restart cut off, runs held while it drained,
             # schedules missed while it was down (the user's choice, 2026-12-26).
             await state["engine"].recover()
@@ -146,8 +149,31 @@ def create_app(settings: Settings, engine: RunEngine | None = None, client: http
     tokens.ensure_admin()
     secrets_store = config_api.Secrets(settings.secrets_dir)
 
+    # The tool server images the harness pulled, each removed once no set names it and no container
+    # is made from it (harness/images.py; the user's choice, 2026-12-27).
+    pulled = Pulled(settings.state_dir)
+
     def pull(image: str, login: dict[str, str] | None) -> None:
-        state["engine"].launcher.pull(image, login)
+        if state["engine"].launcher.pull(image, login):
+            pulled.add(image)
+
+    def tidy_images() -> None:
+        launcher = run_engine().launcher
+        if not hasattr(launcher, "remove_image"):
+            return
+        # Under the config's lock, so an image an apply has just pulled, before its files are
+        # written, is never taken for one no set names.
+        with configs.lock:
+            try:
+                named = {server.image for set_ in load().sets.values() for server in set_.tool_servers.values()}
+            except ConfigError:
+                return
+            gone = pulled.tidy(named, launcher.remove_image)
+        if gone:
+            log.info("Removed images no tool server uses now: %s.", ", ".join(gone))
+
+    def tidy_soon() -> None:
+        asyncio.get_running_loop().run_in_executor(None, tidy_images)
 
     def removing(set_name: str) -> None:
         if any(live.set.name == set_name for live in run_engine().live.values()):
@@ -164,6 +190,7 @@ def create_app(settings: Settings, engine: RunEngine | None = None, client: http
             gone = run_engine().launcher.clear_tools(set_name, keep)
             if gone:
                 log.info("Stopped set %s's tool servers no longer in it: %s.", set_name, ", ".join(gone))
+        tidy_soon()
 
     configs = config_api.Configs(settings.config_dir, settings.policies_dir, secrets_store, pull)
     app.include_router(config_api.router(tokens, secrets_store, configs, removing, applied))

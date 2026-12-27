@@ -8,10 +8,13 @@ on the host, which is why this is the manager's alone and never runs anything a 
 from __future__ import annotations
 
 import hashlib
+import logging
 import json
 from typing import Any
 
 from .config import ToolServer
+
+log = logging.getLogger("harness.launcher")
 
 AGENT_MOUNT = "/run/agent"
 TOOL_PORT = 8000
@@ -162,15 +165,36 @@ class Launcher:
         container.start()
         return name
 
-    def pull(self, image: str, login: dict[str, str] | None) -> None:
+    def pull(self, image: str, login: dict[str, str] | None) -> bool:
         """Pulls an image named by its digest (config.DIGEST), unless the host has it: Docker checks
-        what it's sent against the digest, so it's exactly the image applied."""
+        what it's sent against the digest, so it's exactly the image applied. Says whether it pulled
+        it (one the host had already isn't the harness's to remove later: images.py)."""
         try:
             self.client.images.get(image)
-            return
+            return False
         except self.docker.errors.ImageNotFound:
             pass
         self.client.images.pull(image, auth_config=login)
+        return True
+
+    def remove_image(self, ref: str) -> bool:
+        """Removes an image the harness pulled once no container, running or not, is made from it.
+        Removing it by the name it was pulled as leaves it if anything else on the host names it too.
+        Says whether it's gone (False: still used, so it's tried again later)."""
+        try:
+            image = self.client.images.get(ref)
+        except self.docker.errors.ImageNotFound:
+            return True
+        if any(container.attrs.get("Image") == image.id for container in self.client.containers.list(all=True)):
+            return False
+        try:
+            self.client.images.remove(ref)
+        except self.docker.errors.ImageNotFound:
+            pass
+        except self.docker.errors.APIError as error:
+            log.info("Image %s is kept for now: %s", ref, error)
+            return False
+        return True
 
     def stop_tool_server(self, server: ToolServer) -> None:
         """Removes the tool server: no live run uses it (the user's choice, 2026-12-26)."""

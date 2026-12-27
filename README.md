@@ -198,6 +198,12 @@ only makes the set and issues its token, once. When an agent goes live is the bu
 deployment pulling businesses' repos at pinned commits and building their images on the host,
 `HARNESS_SOURCES`, was retired on 27 December, the user's choice.)
 
+An image the harness pulled is removed once no set's tool server names it and no container is made
+from it (`harness/images.py`; the user's choice, 2026-12-27): after an apply, after a tool server
+stops, and when the manager starts. So a new digest doesn't leave the old one on the host. Only
+images it pulled itself are ever removed (they're listed in its state, `pulled.json`), never one the
+host had already, such as a model server's.
+
 ## The code
 
 - `harness/manager.py`: the manager's API, for the panel only, with a token.
@@ -275,7 +281,7 @@ $HARNESS_HOME/config    sets/: a git repo of its own, written only through the c
 $HARNESS_HOME/run       one folder per live run, holding its socket
 $HARNESS_HOME/secrets   <set>/<credential>, sent through the config API, mounted read-only into that set's tool servers only
 $HARNESS_HOME/api       the config API's admin token, and the hashes of sets' tokens
-$HARNESS_HOME/state     the manager's own running state: live runs, when schedules fired, what's held
+$HARNESS_HOME/state     the manager's own running state: live runs, when schedules fired, what's held, the images it pulled
 $HARNESS_HOME/panel     the password's hash and the panel's certificate
 $HARNESS_HOME/manager.env   the manager's token
 $HARNESS_HOME/settings.env  the deployment's settings, copied by deploy/deploy.sh

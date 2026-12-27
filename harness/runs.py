@@ -185,8 +185,11 @@ class RunEngine:
         egress: Any = None,
         runlog: Any = None,
         panel_url: str = "",
+        released: Any = None,
     ):
         self.load_config = load_config
+        # Told once a tool server has stopped, so images no set names now can go (images.py).
+        self.released = released
         self.memory = memory
         # The one model every agent runs on, the manager's setting.
         self.model = model
@@ -313,6 +316,11 @@ class RunEngine:
                 await asyncio.to_thread(self.launcher.stop_tool_server, server)
             except Exception:
                 log.exception("Couldn't stop tool server %s/%s", server.set, server.name)
+            if self.released is not None:
+                try:
+                    await asyncio.to_thread(self.released)
+                except Exception:
+                    log.exception("Couldn't tidy images after tool server %s/%s", server.set, server.name)
 
     async def _prepare_tools(self, live: LiveRun) -> None:
         for server_name in live.agent.tools:

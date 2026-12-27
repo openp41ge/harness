@@ -259,6 +259,17 @@ async def test_a_tool_server_stops_once_its_run_ends(setup):
     assert tools.recorded[-1]["event"]["type"] == "ended" and engine.tool_users == {}
 
 
+async def test_images_are_tidied_once_a_tool_server_stops(setup):
+    # An image a live run's tool server still used is removed once it stops (harness/images.py).
+    adapter = FakeAdapter([{"content": "Nothing to do."}])
+    engine, tools = engine_for(setup, adapter)
+    told = []
+    engine.released = lambda: told.append(list(engine.launcher.tool_servers))
+    meta = await engine.start("demo", "assistant", "Begin.", "test")
+    await finished(engine, meta)
+    assert told == [[("up", "demo"), ("down", "demo")]]
+
+
 async def test_a_failed_run_stops_its_tool_server_too(setup):
     adapter = FakeAdapter([])
     engine, tools = engine_for(setup, adapter)
