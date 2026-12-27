@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openp41ge.dev/harness/schemas/v1/policy.schema.json",
+  "title": "Policy spec",
+  "description": "A set's own policy, applied with the set: its id is <set>/<name>, and only the set's agents that name it in policies are checked by it.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "severity",
+    "applies_to",
+    "text"
+  ],
+  "properties": {
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Raised when its text changes, so each review says which version it used."
+    },
+    "severity": {
+      "enum": [
+        "high",
+        "medium",
+        "low"
+      ],
+      "description": "A label only: a violation of any severity stops the run."
+    },
+    "applies_to": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "enum": [
+          "read",
+          "write",
+          "network",
+          "exec",
+          "reply",
+          "result"
+        ]
+      },
+      "description": "The kinds of action it reviews."
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "description": "What the reviewer is told, in Markdown: what to flag, with violations and non-violations as examples."
+    }
+  }
+}

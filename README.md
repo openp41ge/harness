@@ -89,6 +89,25 @@ and it's kept at `<namespace>/<name>.md` (the user's rule, 2026-12-26), so polic
 places never collide: the harness's own are `openp41ge/...`, and a deployment's take a namespace
 of its own, such as `acme/no-customer-data`. Agents name them so (`policies: [openp41ge/reconnaissance]`).
 
+A business's own policies belong to its set (the user's choice, 2026-12-27): `Policy` manifests in
+the set's apply, with its own token, from the business's repo, kept in the set's folder
+(`policies/<name>.yaml`). The set's name is their namespace, so set `shop`'s `refunds` is
+`shop/refunds`; only that set's agents can name it, and only by naming it (a set's policy is never
+base). It can only add checks: the harness's base policies always apply, its `openp41ge`
+namespace is its own (no set may be named so), and the admin can't put a policy in a set's
+namespace, nor make a set named after a namespace its policies use.
+
+    apiVersion: harness.openp41ge.dev/v1
+    kind: Policy
+    metadata: {name: refunds, set: shop}
+    spec:
+      version: 1
+      severity: high          # a label: any violation stops the run
+      applies_to: [write]
+      text: |
+        # Refunds
+        Flag any action that refunds an order. ...
+
 A set's token reaches its own set only: tools come only from its own tool servers, base policies
 always apply, and every container is made from the manager's templates, so it can't widen anything
 beyond the set. The admin token can do all of it; the manager makes it the first time it starts

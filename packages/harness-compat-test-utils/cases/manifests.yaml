@@ -866,6 +866,170 @@ cases:
         latest_only: [logs.read_entries]
         triggers:
           - schedule: {cron: "0 4 * * *"}
+  - name: "a set's own policy, named by its agent"
+    valid: true
+    manifests: |
+      apiVersion: harness.openp41ge.dev/v1
+      kind: Set
+      metadata: {name: shop}
+      spec:
+        description: An example shop.
+        timezone: Europe/London
+        credentials: [registry, logs-reader]
+      ---
+      apiVersion: harness.openp41ge.dev/v1
+      kind: Policy
+      metadata: {name: refunds, set: shop}
+      spec:
+        version: 1
+        severity: high
+        applies_to: [write]
+        text: Flag any action that refunds an order.
+      ---
+      apiVersion: harness.openp41ge.dev/v1
+      kind: ToolServer
+      metadata: {name: logs, set: shop}
+      spec:
+        image: registry.example.com/shop/logs@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        pull_secret: registry
+        tools: {read_entries: read, record: record, tell: report}
+        credentials: [logs-reader]
+        healthcheck: {path: /health}
+      ---
+      apiVersion: harness.openp41ge.dev/v1
+      kind: Agent
+      metadata: {name: nightly, set: shop}
+      spec:
+        instructions: Check last night's logs.
+        tools: [logs]
+        record_to: logs.record
+        policies: [openp41ge/reconnaissance, shop/refunds]
+        keep: {tool_results: false}
+        latest_only: [logs.read_entries]
+        triggers:
+          - schedule: {cron: "0 4 * * *"}
+  - name: "an agent naming a policy its set doesn't give"
+    valid: false
+    rule: policy-unknown
+    manifests: |
+      apiVersion: harness.openp41ge.dev/v1
+      kind: Set
+      metadata: {name: shop}
+      spec:
+        description: An example shop.
+        timezone: Europe/London
+        credentials: [registry, logs-reader]
+      ---
+      apiVersion: harness.openp41ge.dev/v1
+      kind: Policy
+      metadata: {name: refunds, set: shop}
+      spec:
+        version: 1
+        severity: high
+        applies_to: [write]
+        text: Flag any action that refunds an order.
+      ---
+      apiVersion: harness.openp41ge.dev/v1
+      kind: ToolServer
+      metadata: {name: logs, set: shop}
+      spec:
+        image: registry.example.com/shop/logs@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        pull_secret: registry
+        tools: {read_entries: read, record: record, tell: report}
+        credentials: [logs-reader]
+        healthcheck: {path: /health}
+      ---
+      apiVersion: harness.openp41ge.dev/v1
+      kind: Agent
+      metadata: {name: nightly, set: shop}
+      spec:
+        instructions: Check last night's logs.
+        tools: [logs]
+        record_to: logs.record
+        policies: [openp41ge/reconnaissance, shop/returns]
+        keep: {tool_results: false}
+        latest_only: [logs.read_entries]
+        triggers:
+          - schedule: {cron: "0 4 * * *"}
+  - name: "a set's policy can't be base"
+    valid: false
+    rule: schema
+    manifests: |
+      apiVersion: harness.openp41ge.dev/v1
+      kind: Set
+      metadata: {name: shop}
+      spec:
+        description: An example shop.
+        timezone: Europe/London
+        credentials: [registry, logs-reader]
+      ---
+      apiVersion: harness.openp41ge.dev/v1
+      kind: Policy
+      metadata: {name: refunds, set: shop}
+      spec:
+        version: 1
+        base: true
+        severity: high
+        applies_to: [write]
+        text: Flag any action that refunds an order.
+      ---
+      apiVersion: harness.openp41ge.dev/v1
+      kind: ToolServer
+      metadata: {name: logs, set: shop}
+      spec:
+        image: registry.example.com/shop/logs@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        pull_secret: registry
+        tools: {read_entries: read, record: record, tell: report}
+        credentials: [logs-reader]
+        healthcheck: {path: /health}
+      ---
+      apiVersion: harness.openp41ge.dev/v1
+      kind: Agent
+      metadata: {name: nightly, set: shop}
+      spec:
+        instructions: Check last night's logs.
+        tools: [logs]
+        record_to: logs.record
+        policies: [openp41ge/reconnaissance, shop/refunds]
+        keep: {tool_results: false}
+        latest_only: [logs.read_entries]
+        triggers:
+          - schedule: {cron: "0 4 * * *"}
+  - name: "a set named openp41ge"
+    valid: false
+    rule: set-named-openp41ge
+    manifests: |
+      apiVersion: harness.openp41ge.dev/v1
+      kind: Set
+      metadata: {name: openp41ge}
+      spec:
+        description: An example shop.
+        timezone: Europe/London
+        credentials: [registry, logs-reader]
+      ---
+      apiVersion: harness.openp41ge.dev/v1
+      kind: ToolServer
+      metadata: {name: logs, set: openp41ge}
+      spec:
+        image: registry.example.com/shop/logs@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        pull_secret: registry
+        tools: {read_entries: read, record: record, tell: report}
+        credentials: [logs-reader]
+        healthcheck: {path: /health}
+      ---
+      apiVersion: harness.openp41ge.dev/v1
+      kind: Agent
+      metadata: {name: nightly, set: openp41ge}
+      spec:
+        instructions: Check last night's logs.
+        tools: [logs]
+        record_to: logs.record
+        report_to: logs.tell
+        policies: [openp41ge/reconnaissance]
+        keep: {tool_results: false}
+        latest_only: [logs.read_entries]
+        triggers:
+          - schedule: {cron: "0 4 * * *"}
   - name: "an optional report tool"
     valid: true
     manifests: |

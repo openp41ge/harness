@@ -185,6 +185,11 @@ def create_app(settings: Settings, engine: RunEngine | None = None, client: http
             "sets": [
                 {
                     "name": s.name, "description": s.description, "timezone": s.timezone, "yaml": text("sets", s.name, "set.yaml"),
+                    # The set's own policies (<set>/<name>), for its agents that name them.
+                    "policies": [
+                        {"id": p.id, "version": p.version, "severity": p.severity, "applies_to": p.applies_to, "base": False, "text": p.text, "set": s.name}
+                        for p in s.policies.values()
+                    ],
                     "tool_servers": [
                         {"name": t.name, "image": t.image, "tools": t.tools, "egress": t.egress, "credentials": t.credentials,
                          "healthcheck": {"path": t.healthcheck.path, "timeout_seconds": t.healthcheck.timeout_seconds} if t.healthcheck else None,

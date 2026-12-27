@@ -274,3 +274,47 @@ def test_a_policy_an_agent_names_isnt_removed(tmp_path):
     h.client.put(f"{V1}/sets/shop", content=text.replace("  policies: [acme/peek]\n", ""), headers=h.admin)
     assert h.client.delete(f"{V1}/policies/acme/peek", headers=h.admin).json() == {"removed": "acme/peek"}
     assert not (h.config_dir / "policies" / "acme").exists()
+
+
+SHOP_POLICY = """---
+apiVersion: harness.openp41ge.dev/v1
+kind: Policy
+metadata: {name: refunds, set: shop}
+spec:
+  version: 1
+  severity: high
+  applies_to: [write]
+  text: |
+    # Refunds
+    Flag any action that refunds an order.
+"""
+
+
+def test_a_set_applies_its_own_policies_for_its_own_agents(tmp_path):
+    # Scoped to the set (the user's choice, 2026-12-27): applied with the set's own token, named
+    # <set>/<name>, used only by its agents that name them.
+    from harness import config as configuration
+
+    h = Harness(tmp_path)
+    h.configs.policies_dir = h.config_dir / "policies"
+    h.configs.policies_dir.mkdir()
+    for name in ("shop", "other"):
+        assert h.client.post(f"{V1}/sets", json={"name": name}, headers=h.admin).status_code == 201
+    text = SHOP.replace("  pull_secret: registry\n", "").replace("  record_to: logs.record\n", "  record_to: logs.record\n  policies: [shop/refunds]\n")
+    answer = h.client.put(f"{V1}/sets/shop", content=text + SHOP_POLICY, headers=h.set_token("shop"))
+    assert answer.status_code == 200, answer.text
+    assert (h.config_dir / "sets" / "shop" / "policies" / "refunds.yaml").is_file()
+    loaded = configuration.load(h.config_dir, h.configs.policies_dir)
+    [agent] = loaded.sets["shop"].agents.values()
+    assert [p.id for p in loaded.policies_for(agent)][-1] == "shop/refunds"
+    assert "kind: Policy" in h.client.get(f"{V1}/sets/shop", headers=h.admin).text
+    # Another set's agent can't name it, nor can a set put a policy in another's namespace.
+    other = text.replace("name: shop", "name: other").replace("set: shop", "set: other")
+    assert h.client.put(f"{V1}/sets/other", content=other, headers=h.admin).status_code == 400
+    assert h.client.put(f"{V1}/sets/other", content=other + SHOP_POLICY, headers=h.admin).status_code == 400
+    # A set's policy is named only: no base. And the admin can't put one in a set's namespace.
+    based = SHOP_POLICY.replace("  version: 1\n", "  version: 1\n  base: true\n")
+    assert h.client.put(f"{V1}/sets/shop", content=text + based, headers=h.admin).status_code == 400
+    assert h.client.put(f"{V1}/policies/shop/peek", content=policy("shop/peek"), headers=h.admin).status_code == 400
+    # No set is named after the harness's own namespace.
+    assert h.client.post(f"{V1}/sets", json={"name": "openp41ge"}, headers=h.admin).status_code == 409

@@ -21,6 +21,7 @@ export const schemas = {
   set: read('set.schema.json'),
   toolServer: read('toolserver.schema.json'),
   agent: read('agent.schema.json'),
+  policy: read('policy.schema.json'),
 };
 /** The harness's own policies (openp41ge/...), by id, and whether every agent has it (base). */
 export const policies = read('policies.json').policies;
@@ -36,7 +37,8 @@ export const RULES = {
   'image-digest': 'An image pulled from a registry is named by its digest.',
   'timezone': 'A set\'s timezone is an IANA time zone.',
   'tool-server-unknown': "An agent names only its own set's tool servers.",
-  'policy-unknown': "An agent names only policies the harness has: in the openp41ge namespace, the harness's own (a deployment's own namespaces aren't known here).",
+  'policy-unknown': "An agent names only policies the harness has: in the openp41ge namespace, the harness's own; in its set's namespace, the set's own Policy manifests (a deployment's own namespaces aren't known here).",
+  'set-named-openp41ge': "No set is named openp41ge: a set's name is its policies' namespace, and openp41ge is the harness's.",
   'record-to': 'record_to names a tool of kind record among the agent\'s tool servers.',
   'report-to': 'report_to, if given, names a tool of kind report among the agent\'s tool servers.',
   'tool-ref': "keep.tool_results and latest_only name the agent's own tools, as server.tool.",
@@ -47,7 +49,7 @@ export const RULES = {
 };
 
 const ajv = new Ajv2020({ allErrors: true, strict: false });
-for (const name of ['set', 'toolServer', 'agent']) ajv.addSchema(schemas[name]);
+for (const name of ['set', 'toolServer', 'agent', 'policy']) ajv.addSchema(schemas[name]);
 const validate = ajv.compile(schemas.manifest);
 
 const DIGEST = /^[a-z0-9][a-z0-9._/:-]*@sha256:[0-9a-f]{64}$/;
@@ -151,11 +153,17 @@ function checkSet(name, group) {
     }
   }
   const ids = new Set(policies.map((p) => p.id));
+  const own = new Set(group.filter((x) => x.kind === 'Policy').map((x) => `${name}/${x.metadata.name}`));
+  if (name === 'openp41ge') say(set, 'set-named-openp41ge', 'A set can\'t be named openp41ge: its policies would be in the harness\'s own namespace.');
   for (const m of group.filter((x) => x.kind === 'Agent')) {
     const s = m.spec;
     const tools = listOf(s.tools);
     for (const t of tools) if (!servers.has(t)) say(m, 'tool-server-unknown', `${name} has no tool server ${t}.`);
-    for (const p of listOf(s.policies)) if (String(p).startsWith('openp41ge/') && !ids.has(p)) say(m, 'policy-unknown', `There's no policy ${p}.`);
+    for (const p of listOf(s.policies)) {
+      if (String(p).startsWith('openp41ge/') && !ids.has(p)) say(m, 'policy-unknown', `There's no policy ${p}.`);
+      // The set's own: one of its Policy manifests, named <set>/<name> (the user's choice, 2026-12-27).
+      if (String(p).startsWith(`${name}/`) && !own.has(p)) say(m, 'policy-unknown', `${name} has no Policy ${String(p).slice(name.length + 1)}: give its Policy manifest in the apply.`);
+    }
     const ref = (r) => {
       const [server, tool] = String(r).split('.');
       return tools.includes(server) && servers.has(server) && Object.hasOwn(servers.get(server).tools, tool ?? '') ? servers.get(server).tools[tool] : null;

@@ -193,6 +193,9 @@ class CredentialSet:
     credentials: tuple[str, ...]
     tool_servers: dict[str, ToolServer] = field(default_factory=dict)
     agents: dict[str, Agent] = field(default_factory=dict)
+    # The set's own policies, <set>/<name>, applied with the set (the user's choice, 2026-12-27):
+    # only its own agents may name them, and only by naming them (never base).
+    policies: dict[str, Policy] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -207,9 +210,11 @@ class Config:
             raise ConfigError(f"There's no agent {agent_id!r} in {set_name!r}.") from None
 
     def policies_for(self, agent: Agent) -> list[Policy]:
-        """The base policies, which every agent has, then the agent's extras."""
+        """The base policies, which every agent has, then the agent's extras: the harness's, or its
+        own set's."""
         base = [policy for policy in self.policies.values() if policy.base]
-        extra = [self.policies[policy_id] for policy_id in agent.policies if not self.policies[policy_id].base]
+        known = {**self.policies, **self.sets[agent.set].policies}
+        extra = [known[policy_id] for policy_id in agent.policies if not known[policy_id].base]
         return base + extra
 
 
@@ -243,6 +248,29 @@ def parse_policy(text: str) -> Policy:
     if not body:
         raise ConfigError(f"Policy {policy_id} has no text.")
     return Policy(policy_id, version, severity, applies_to, bool(meta.get("base", False)), body)
+
+
+# The harness's own namespace: no set may be named it, so no set's policies can pass as the harness's.
+HARNESS_NAMESPACE = "openp41ge"
+
+
+def parse_set_policy(set_name: str, name: str, data: Any) -> Policy:
+    """A set's own policy (policies/<name>.yaml in its folder, from a Policy manifest), whose id is
+    <set>/<name>: the set's name is its namespace (the user's choice, 2026-12-27)."""
+    _name(name, f"{set_name}: a policy's name")
+    policy_id = f"{set_name}/{name}"
+    if not isinstance(data, dict):
+        raise ConfigError(f"Policy {policy_id} must be a mapping.")
+    if "base" in data:
+        raise ConfigError(f"Policy {policy_id}: a set's policy applies only to the agents that name it, so it has no base.")
+    unknown = sorted(set(data) - {"version", "severity", "applies_to", "text"})
+    if unknown:
+        raise ConfigError(f"Policy {policy_id} has no setting {', '.join(unknown)}.")
+    text = data.get("text")
+    if not isinstance(text, str):
+        raise ConfigError(f"Policy {policy_id}: text must be the policy, in Markdown.")
+    meta = {"id": policy_id, **{k: data[k] for k in ("version", "severity", "applies_to") if k in data}}
+    return parse_policy("---\n" + yaml.safe_dump(meta) + "---\n" + text.strip() + "\n")
 
 
 def load_policies(folder: Path) -> dict[str, Policy]:
@@ -444,6 +472,8 @@ def _zone(name: str) -> bool:
 
 def load_set(folder: Path, policies: dict[str, Policy]) -> CredentialSet:
     name = _name(folder.name, "A credential set's folder")
+    if name == HARNESS_NAMESPACE:
+        raise ConfigError(f"A set can't be named {HARNESS_NAMESPACE}: its policies would be in the harness's own namespace.")
     data = _yaml(folder / "set.yaml") or {}
     if not isinstance(data, dict):
         raise ConfigError(f"{name}/set.yaml must be a mapping.")
@@ -461,8 +491,13 @@ def load_set(folder: Path, policies: dict[str, Policy]) -> CredentialSet:
     set_ = CredentialSet(name, description, timezone, details, credentials)
     for path in sorted((folder / "tools").glob("*.yaml")):
         set_.tool_servers[path.stem] = parse_tool_server(set_, path.stem, _yaml(path))
+    for path in sorted((folder / "policies").glob("*.yaml")):
+        policy = parse_set_policy(name, path.stem, _yaml(path))
+        if policy.id in policies:
+            raise ConfigError(f"Policy {policy.id} is the harness's already: a set's policies are its own, so remove one.")
+        set_.policies[policy.id] = policy
     for path in sorted((folder / "agents").glob("*.yaml")):
-        set_.agents[path.stem] = parse_agent(policies, set_, path.stem, _yaml(path))
+        set_.agents[path.stem] = parse_agent({**policies, **set_.policies}, set_, path.stem, _yaml(path))
     return set_
 
 

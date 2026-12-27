@@ -3,13 +3,14 @@ config API (harness/api.py; the user's choice, 2026-12-25: `apiVersion`, `kind`,
 `spec`, several to a file between `---` lines).
 
     apiVersion: harness.openp41ge.dev/v1
-    kind: Set | ToolServer | Agent
+    kind: Set | Policy | ToolServer | Agent
     metadata: { name: <name>, set: <set> }     # a Set's name is the set, and it has no set
     spec: { ... }
 
 Each maps one to one onto the config's files (harness/config.py), which stay what the manager
-reads and what's committed on the host: a Set onto `set.yaml`, a ToolServer onto
-`tools/<name>.yaml`, an Agent onto `agents/<name>.yaml`. An Agent's `triggers` become its
+reads and what's committed on the host: a Set onto `set.yaml`, a Policy onto
+`policies/<name>.yaml` (the set's own, `<set>/<name>`; the user's choice, 2026-12-27), a ToolServer
+onto `tools/<name>.yaml`, an Agent onto `agents/<name>.yaml`. An Agent's `triggers` become its
 `schedule` (only a schedule exists yet, and one an agent). Nothing here checks what a spec says:
 config.py does, the same for an apply as for any config.
 """
@@ -23,10 +24,11 @@ import yaml
 from .config import NAME, ConfigError
 
 API_VERSION = "harness.openp41ge.dev/v1"
-FILES = {"Set": "set.yaml", "ToolServer": "tools/{name}.yaml", "Agent": "agents/{name}.yaml"}
+FILES = {"Set": "set.yaml", "Policy": "policies/{name}.yaml", "ToolServer": "tools/{name}.yaml", "Agent": "agents/{name}.yaml"}
 # What each kind's spec may hold, so a misspelt setting is refused rather than ignored.
 SPEC_KEYS = {
     "Set": {"description", "timezone", "details", "credentials"},
+    "Policy": {"version", "severity", "applies_to", "text"},
     "ToolServer": {"image", "pull_secret", "command", "tools", "credentials", "env", "egress", "healthcheck"},
     "Agent": {"name", "instructions", "tools", "policies", "record_to", "report_to", "one_at_a_time", "keep", "latest_only",
               "max_steps", "triggers", "schedule"},
@@ -50,7 +52,7 @@ def parse(text: str | bytes, set_name: str) -> list[dict[str, Any]]:
             raise ConfigError(f"{where}: apiVersion must be {API_VERSION}.")
         kind = manifest.get("kind")
         if kind not in FILES:
-            raise ConfigError(f"{where}: kind must be Set, ToolServer or Agent.")
+            raise ConfigError(f"{where}: kind must be Set, Policy, ToolServer or Agent.")
         if set(manifest) - {"apiVersion", "kind", "metadata", "spec"}:
             raise ConfigError(f"{where}: only apiVersion, kind, metadata and spec belong at its top.")
         metadata = manifest.get("metadata")
@@ -108,7 +110,7 @@ def to_files(manifests: list[dict[str, Any]]) -> dict[str, bytes]:
 
 
 def from_files(set_name: str, files: dict[str, bytes]) -> list[dict[str, Any]]:
-    """A set's config files as manifests again: the Set, its tool servers, then its agents."""
+    """A set's config files as manifests again: the Set, its policies, its tool servers, then its agents."""
     def load(path: str) -> dict[str, Any]:
         data = yaml.safe_load(files[path]) if path in files else None
         return data if isinstance(data, dict) else {}
@@ -118,7 +120,7 @@ def from_files(set_name: str, files: dict[str, bytes]) -> list[dict[str, Any]]:
         return {"apiVersion": API_VERSION, "kind": kind, "metadata": metadata, "spec": spec}
 
     result = [manifest("Set", set_name, load("set.yaml"))]
-    for folder, kind in (("tools", "ToolServer"), ("agents", "Agent")):
+    for folder, kind in (("policies", "Policy"), ("tools", "ToolServer"), ("agents", "Agent")):
         for path in sorted(p for p in files if p.startswith(f"{folder}/") and p.endswith(".yaml")):
             spec = load(path)
             if kind == "Agent" and "schedule" in spec:

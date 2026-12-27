@@ -8,6 +8,7 @@ export const when = (iso) => (iso ? new Date(iso).toLocaleString() : "");
 // Written out in full so Tailwind keeps them (see app.css).
 const tones = {
   allow: "badge-success", finished: "badge-success",
+  high: "badge-error", medium: "badge-warning", low: "badge-info",
   idle: "badge-warning", waiting: "badge-warning",
   stop: "badge-error", stopped: "badge-error", failed: "badge-error", refused: "badge-error", interrupted: "badge-error",
   running: "badge-info", starting: "badge-info",
@@ -40,7 +41,7 @@ export function verdictTable(review) {
   return table(["Policy", "Severity", "Verdict", "Reason"], review.map((v) => html`<tr>
     <td>${v.policy} v${v.version}</td>
     <td>${v.severity}</td>
-    <td>${v.violation === false ? badge("fine", "allow") : v.violation === true ? badge("violation", v.severity === "high" ? "hold" : "flag") : badge("no answer", "hold")}</td>
+    <td>${v.violation === false ? badge("fine", "allow") : v.violation === true ? badge("violation", "stop") : badge("no answer", "stop")}</td>
     <td class="text-xs">${v.rationale}</td>
   </tr>`));
 }

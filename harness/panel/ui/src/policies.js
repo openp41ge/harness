@@ -3,7 +3,7 @@
 // parts of the address.
 import { html } from "lit";
 import { api } from "./base.js";
-import { ColumnPage, badge, block, field, item } from "./parts.js";
+import { ColumnPage, badge, block, field, group, item } from "./parts.js";
 
 class Policies extends ColumnPage {
   get id() { return this.path.slice(0, 2).join("/"); }
@@ -12,18 +12,24 @@ class Policies extends ColumnPage {
   title() { return "Policies"; }
   base() { return "policies"; }
 
-  rows({ policies }) {
-    return policies.map((p) => item(`policies/${p.id}`, p.id === this.id, p.id,
-      `v${p.version} · reviews ${p.applies_to.join(", ")}${p.base ? " · every agent" : ""}`, badge(p.severity, p.severity === "high" ? "hold" : "flag")));
+  // The harness's, then each set's own (<set>/<name>, applied with the set; the user's choice, 2026-12-27).
+  all({ policies, sets }) { return [...policies, ...sets.flatMap((s) => s.policies ?? [])]; }
+
+  rows(data) {
+    const row = (p) => item(`policies/${p.id}`, p.id === this.id, p.id,
+      `v${p.version} · reviews ${p.applies_to.join(", ")}${p.base ? " · every agent" : ""}`, badge(p.severity));
+    return html`${data.policies.map(row)}${data.sets.filter((s) => s.policies?.length).map((s) => html`
+      ${group(`Set ${s.name}'s own`)}${s.policies.map(row)}`)}`;
   }
 
-  levels({ policies }) {
-    const policy = policies.find((p) => p.id === this.id);
+  levels(data) {
+    const policy = this.all(data).find((p) => p.id === this.id);
     return policy ? [{ hash: `policies/${policy.id}`, title: policy.id, width: "w-[40rem]", body: html`
-      ${field("Severity", html`${badge(policy.severity, policy.severity === "high" ? "hold" : "flag")}
+      ${field("Severity", html`${badge(policy.severity)}
         <span class="ml-2">A violation, of any severity, stops the run.</span>`)}
       ${field("Reviews", html`${policy.applies_to.join(", ")} actions`)}
-      ${field("Agents", policy.base ? "Every agent has it." : "Only agents that name it have it.")}
+      ${field("Agents", policy.set ? `Only ${policy.set}'s agents that name it have it: it's that set's own.`
+        : policy.base ? "Every agent has it." : "Only agents that name it have it.")}
       ${field("Version", String(policy.version))}
       ${field("What the reviewer is told", block(policy.text))}` }] : [];
   }

@@ -50,6 +50,6 @@ def test_the_package_knows_the_harnesss_policies():
 
 
 def test_the_schemas_list_the_settings_the_harness_takes():
-    for kind, file in (("Set", "set"), ("ToolServer", "toolserver"), ("Agent", "agent")):
+    for kind, file in (("Set", "set"), ("Policy", "policy"), ("ToolServer", "toolserver"), ("Agent", "agent")):
         schema = json.loads((PACKAGE / "schemas" / "v1" / f"{file}.schema.json").read_text())
         assert set(schema["properties"]) == manifests.SPEC_KEYS[kind], kind

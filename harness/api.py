@@ -245,6 +245,10 @@ class Configs:
         with self.lock:
             if self.folder(set_name).exists():
                 raise FileExistsError(f"There's a set {set_name!r} already.")
+            # A set's name is its policies' namespace (the user's choice, 2026-12-27), so it can't be
+            # the harness's own, nor one the harness's policies already use.
+            if set_name == configuration.HARNESS_NAMESPACE or (self.policies_dir / set_name).is_dir():
+                raise FileExistsError(f"{set_name} is a namespace of the harness's policies, so no set can be named it.")
             self.folder(set_name).mkdir(parents=True)
             (self.folder(set_name) / "set.yaml").write_text("{}\n")
             commit(self.config_dir, f"Made set {set_name} ({by.name})")
@@ -366,6 +370,9 @@ class Policies:
         policy = configuration.parse_policy(text)
         if policy.id != policy_id:
             raise ConfigError(f"It holds policy {policy.id}, not {policy_id}.")
+        namespace = policy_id.partition("/")[0]
+        if namespace in self.configs.names():
+            raise ConfigError(f"The namespace {namespace} is set {namespace}'s: apply its policies with the set, as Policy manifests.")
         with self.configs.lock:
             before = path.read_text() if path.is_file() else None
             change = "added" if before is None else "unchanged" if before == text else "changed"
