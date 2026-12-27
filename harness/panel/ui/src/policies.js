@@ -3,7 +3,8 @@
 // parts of the address.
 import { html } from "lit";
 import { api } from "./base.js";
-import { ColumnPage, badge, block, field, group, item } from "./parts.js";
+import { ColumnPage, badge, field, group, item } from "./parts.js";
+import { markdown } from "./markdown-view.js";
 
 class Policies extends ColumnPage {
   get id() { return this.path.slice(0, 2).join("/"); }
@@ -31,7 +32,7 @@ class Policies extends ColumnPage {
       ${field("Agents", policy.set ? `Only ${policy.set}'s agents that name it have it: it's that set's own.`
         : policy.base ? "Every agent has it." : "Only agents that name it have it.")}
       ${field("Version", String(policy.version))}
-      ${field("What the reviewer is told", block(policy.text))}` }] : [];
+      ${field("What the reviewer is told", html`<div class="rounded-box bg-base-300 border border-base-content/15 px-4 py-3">${markdown(policy.text)}</div>`)}` }] : [];
   }
 }
 customElements.define("harness-policies", Policies);

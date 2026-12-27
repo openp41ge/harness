@@ -4,7 +4,7 @@
 import { waitingOn } from "./waiting.js";
 import { html } from "lit";
 import { Page, alertBox, api } from "./base.js";
-import { ColumnPage, badge, block, field, fold, group, heading, item, muted, runBadges, verdictTable, when } from "./parts.js";
+import { ColumnPage, badge, field, fold, group, heading, item, muted, runBadges, verdictTable, when } from "./parts.js";
 import { markdown } from "./markdown-view.js";
 
 class Runs extends ColumnPage {
@@ -147,7 +147,7 @@ function conversation(events, base, openReview) {
           <div>Run started ${startedBy(event.trigger)} · model ${event.model}</div>
           <div class="w-full">${fold(`${event.tools.length} tools, ${event.policies.length} policies, the system prompt`, html`
             <div class="text-xs mb-1">Tools: ${event.tools.join(", ") || "none"}</div>
-            <div class="text-xs mb-1">Policies: ${event.policies.join(", ")}</div>${block(event.system)}`, false, "bg-base-100")}</div>`);
+            <div class="text-xs mb-1">Policies: ${event.policies.join(", ")}</div><div class="rounded-box bg-base-300 border border-base-content/15 px-4 py-3 my-2">${markdown(event.system)}</div>`, false, "bg-base-100")}</div>`);
       case "user":
         return toAgent(event.at, event.content == null ? notKept(event, "content", "Message") : words(event.content));
       case "model": {
